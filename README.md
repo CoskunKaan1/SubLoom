@@ -1,6 +1,6 @@
 # SubGuard — Abonelik ve Kişisel Bütçe Analizcisi (Adım 1 - Adım 4 Tam Sürüm)
 
-Bu proje, **Marmara Üniversitesi BLM2005 Nesne Yönelimli Programlama** dersi kapsamında geliştirilen **SubGuard** masaüstü uygulamasının **Adım 1, Adım 2, Adım 3 ve Adım 4** özelliklerinin tamamını içeren sürümüdür.
+Bu proje, **Nesne Yönelimli Programlama** dersi kapsamında geliştirilen **SubGuard** masaüstü uygulamasının **Adım 1, Adım 2, Adım 3 ve Adım 4** özelliklerinin tamamını içeren sürümüdür.
 
 ## ÖNEMLİ: IntelliJ IDEA'da Eski Terminal Çıktısı Yerine Masaüstü Penceresini Açma
 
@@ -8,7 +8,7 @@ Bu proje, **Marmara Üniversitesi BLM2005 Nesne Yönelimli Programlama** dersi k
 
 1. Bu `.zip` dosyasını çıkartın ve IntelliJ IDEA'da **File -> Open** diyerek içindeki **`subguard_adim4`** klasörünü yeni pencerede açın.
 2. Sağ altta Maven bağımlılıklarının (**FlatLaf** ve **SQLite JDBC**) yüklenmesini birkaç saniye bekleyin.
-3. Sol proje ağacından `src/main/java/tr/edu/marmara/blm2005/subguard/MainApp.java` dosyasını açın, kodun içine **sağ tıklayıp `Run 'MainApp.main()'`** seçeneğine tıklayın.
+3. Sol proje ağacından `src/main/java/com/subguard/MainApp.java` dosyasını açın, kodun içine **sağ tıklayıp `Run 'MainApp.main()'`** seçeneğine tıklayın.
 
 ## Bu Sürümde (Adım 1 - 4) Yer Alan Tüm Özellikler
 

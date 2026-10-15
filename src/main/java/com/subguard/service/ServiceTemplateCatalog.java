@@ -1,0 +1,61 @@
+package com.subguard.service;
+
+import com.subguard.model.BillingCycle;
+import com.subguard.model.Category;
+import com.subguard.model.Currency;
+import com.subguard.model.ServicePreset;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Adım 3: Kullanıcının sıfırdan veri girmek yerine tek tıkla seçebileceği
+ * 20+ hazır Türkiye ve Global dijital servis şablonu kataloğu.
+ */
+public final class ServiceTemplateCatalog {
+
+    private static final List<ServicePreset> PRESETS = new ArrayList<>();
+
+    static {
+        // Dijital Yayın & Medya
+        PRESETS.add(new ServicePreset("Netflix", "Temel Plan", new BigDecimal("149.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Netflix", "Standart Plan", new BigDecimal("229.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Netflix", "Özel 4K Plan", new BigDecimal("299.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Spotify", "Öğrenci", new BigDecimal("32.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Spotify", "Bireysel", new BigDecimal("59.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Spotify", "Duo", new BigDecimal("79.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("YouTube Premium", "Öğrenci", new BigDecimal("37.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("YouTube Premium", "Bireysel", new BigDecimal("57.99"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Amazon Prime", "Türkiye Üyeliği", new BigDecimal("39.00"), Currency.TRY, Category.STREAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Disney+", "Yıllık Üyelik", new BigDecimal("1649.00"), Currency.TRY, Category.STREAMING, BillingCycle.ANNUAL));
+
+        // Yazılım & Geliştirme
+        PRESETS.add(new ServicePreset("ChatGPT Plus", "OpenAI Pro", new BigDecimal("20.00"), Currency.USD, Category.SOFTWARE, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("GitHub Copilot", "Individual", new BigDecimal("10.00"), Currency.USD, Category.SOFTWARE, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("GitHub Copilot", "Yıllık Plan", new BigDecimal("100.00"), Currency.USD, Category.SOFTWARE, BillingCycle.ANNUAL));
+        PRESETS.add(new ServicePreset("JetBrains", "All Products Pack", new BigDecimal("120.00"), Currency.EUR, Category.SOFTWARE, BillingCycle.ANNUAL));
+        PRESETS.add(new ServicePreset("Adobe Creative Cloud", "Fotoğrafçılık Planı", new BigDecimal("329.00"), Currency.TRY, Category.SOFTWARE, BillingCycle.MONTHLY));
+
+        // Bulut Depolama
+        PRESETS.add(new ServicePreset("Apple iCloud+", "50 GB", new BigDecimal("12.99"), Currency.TRY, Category.CLOUD, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Apple iCloud+", "200 GB", new BigDecimal("39.99"), Currency.TRY, Category.CLOUD, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("Google One", "100 GB (Yıllık)", new BigDecimal("499.99"), Currency.TRY, Category.CLOUD, BillingCycle.ANNUAL));
+
+        // Oyun & Eğlence
+        PRESETS.add(new ServicePreset("Xbox Game Pass", "PC Game Pass", new BigDecimal("159.00"), Currency.TRY, Category.GAMING, BillingCycle.MONTHLY));
+        PRESETS.add(new ServicePreset("PlayStation Plus", "Deluxe (Yıllık)", new BigDecimal("2740.00"), Currency.TRY, Category.GAMING, BillingCycle.ANNUAL));
+        PRESETS.add(new ServicePreset("Discord Nitro", "Aylık", new BigDecimal("104.99"), Currency.TRY, Category.GAMING, BillingCycle.MONTHLY));
+
+        // Alışveriş & Fatura
+        PRESETS.add(new ServicePreset("Hepsiburada Premium", "Aylık", new BigDecimal("39.90"), Currency.TRY, Category.UTILITY, BillingCycle.MONTHLY));
+    }
+
+    private ServiceTemplateCatalog() {
+    }
+
+    public static List<ServicePreset> getAllPresets() {
+        return Collections.unmodifiableList(PRESETS);
+    }
+}
