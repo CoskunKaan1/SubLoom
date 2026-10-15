@@ -9,6 +9,7 @@ import tr.edu.marmara.blm2005.subguard.model.Subscription;
 import tr.edu.marmara.blm2005.subguard.pattern.observer.BudgetObserver;
 import tr.edu.marmara.blm2005.subguard.pattern.singleton.AppConfigManager;
 import tr.edu.marmara.blm2005.subguard.pattern.strategy.TcmbLiveExchangeRateProvider;
+import tr.edu.marmara.blm2005.subguard.scanner.DetectedSubscription;
 import tr.edu.marmara.blm2005.subguard.service.BudgetAnalysisService;
 import tr.edu.marmara.blm2005.subguard.service.ReportExportService;
 
@@ -196,7 +197,12 @@ public class MainFrame extends JFrame implements BudgetObserver {
         JButton btnExportJson = new JButton("JSON İndir");
         btnExportJson.addActionListener(e -> onExportClicked(false));
 
+        JButton btnScanInvoices = new JButton("Fatura Avcısı (E-posta)");
+        btnScanInvoices.setToolTipText("Gmail (OAuth) veya .eml dosyalarından abonelikleri otomatik tespit et");
+        btnScanInvoices.addActionListener(e -> onScanInvoicesClicked());
+
         crudButtons.add(btnAdd);
+        crudButtons.add(btnScanInvoices);
         crudButtons.add(btnEdit);
         crudButtons.add(btnToggleActive);
         crudButtons.add(btnDelete);
@@ -239,6 +245,29 @@ public class MainFrame extends JFrame implements BudgetObserver {
         section.add(toolbar, BorderLayout.NORTH);
         section.add(scrollPane, BorderLayout.CENTER);
         return section;
+    }
+
+    private void onScanInvoicesClicked() {
+        InvoiceScanDialog dialog = new InvoiceScanDialog(this, budgetService.getAllRecords());
+        dialog.setVisible(true);
+        int added = 0;
+        StringBuilder errors = new StringBuilder();
+        for (DetectedSubscription suggestion : dialog.getAcceptedSuggestions()) {
+            try {
+                budgetService.addRecord(suggestion.toFinancialRecord());
+                added++;
+            } catch (RuntimeException ex) {
+                errors.append("• ").append(suggestion.serviceName()).append(": ").append(ex.getMessage()).append('\n');
+            }
+        }
+        if (added > 0 || errors.length() > 0) {
+            refreshTableData();
+            lblStatusBar.setText("Fatura Avcısı: " + added + " yeni kayıt eklendi.");
+            if (errors.length() > 0) {
+                JOptionPane.showMessageDialog(this, errors.toString(), "Bazı kayıtlar eklenemedi",
+                        JOptionPane.WARNING_MESSAGE);
+            }
+        }
     }
 
     private JPanel createStatusBar() {

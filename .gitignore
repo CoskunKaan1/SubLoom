@@ -1,19 +1,33 @@
+### Build Artifacts ###
 target/
+out/
+build/
 !.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
 
-### IntelliJ IDEA ###
-.idea/workspace.xml
-.idea/tasks.xml
-.idea/usage.statistics.xml
-.idea/dictionaries
-.idea/shelf
+### IntelliJ IDEA & VS Code ###
+.idea/
 *.iws
 *.iml
 *.ipr
-out/
+.vscode/
 
-### OS ###
+### OS & Geçici Dosyalar ###
 .DS_Store
 Thumbs.db
+*.log
+*.tmp
+
+### Veritabanı ve Yerel Veriler ###
+*.db
+*.sqlite
+*.sqlite3
+*.tsv
+*.csv
+
+### GÜVENLİK: Google OAuth & Kimlik Bilgileri (ASLA COMMIT EDİLMEMELİ) ###
+client_secret*.json
+credentials*.json
+google_tokens/
+*.p12
+*.pem
+

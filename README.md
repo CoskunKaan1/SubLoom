@@ -22,3 +22,17 @@ Bu proje, **Marmara Üniversitesi BLM2005 Nesne Yönelimli Programlama** dersi k
   * Sağ üstteki **`TCMB Canlı Kur Çek`** butonuyla Merkez Bankası (`today.xml`) üzerinden güncel USD, EUR ve GBP kurları çekilir (`Strategy` deseni; internet yoksa çevrimdışı kura düşer).
   * **`Görsel Analitik ve Kategori Grafikleri`** sekmesinde `Graphics2D` ile özel çizilen **Kategori Donut/Pasta Grafiği** ve **En Yüksek 6 Harcama Sütun Grafiği** yer alır.
   * `AppConfigManager` (`Singleton`) ile belirlediğiniz bütçe limiti ve karanlık/aydınlık tema tercihi yerel diskte saklanır.
+* **Adım 5 (Fatura Avcısı — Google OAuth 2.0 + Gmail API ve Çevrimdışı EML Tarayıcı):**
+  * Tablo üstündeki **`Fatura Avcısı (E-posta)`** butonu, `InvoiceScanner` arayüzünü uygulayan üç stratejiden (`Strategy` deseni) birini seçtirir:
+    * **Google ile Bağlan (Gmail):** `GoogleOAuthGmailScanner` tarayıcıda Google onay ekranını açar, salt-okunur (`gmail.readonly`) izinle son 180 günün fatura e-postalarını tarar. Şifre uygulamaya girilmez; token `AppData/Local/SubGuard/google_tokens` içinde saklanır.
+    * **Demo Faturaları Tara (Çevrimdışı):** `LocalEmlFileScanner`, jar içine gömülü 6 örnek `.eml` dosyasını (1'i reklam, atlanır) internet olmadan tarar — sunum/jüri için güvenli moddur.
+    * **EML Klasörü Seç:** Herhangi bir e-posta istemcisinden (Outlook, Thunderbird, okul maili) dışa aktarılan `.eml` dosyalarını tarar.
+  * `InvoiceTextParser`, Regex ile servis adını, `229,99 TL` / `$20.00` / `1.649,00 ₺` gibi tutarları ve yıllık/aylık periyodu çıkarır. Zaten kayıtlı servisler `⚠ Zaten kayıtlı` olarak işaretlenir.
+
+### Google OAuth Kurulumu (Gmail modu için)
+1. [Google Cloud Console](https://console.cloud.google.com/) → yeni proje → **APIs & Services → Library → Gmail API → Enable**.
+2. **OAuth consent screen**: User type *External*, kendi Gmail adresinizi (ve hocanınkini) **Test users** listesine ekleyin.
+3. **Credentials → Create Credentials → OAuth client ID → Desktop app** → JSON'u indirin.
+4. Dosyayı `C:\Users\<Kullanıcı>\AppData\Local\SubGuard\client_secret.json` olarak kaydedin. (Bu dosya `.gitignore` ile repoya girmez.)
+
+> Test kullanıcısı listesinde olmayan hesaplar Google'dan `403 access_denied` alır; bu durumda **Demo Faturaları Tara** butonunu kullanın.

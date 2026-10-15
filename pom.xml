@@ -6,7 +6,7 @@
 
     <groupId>tr.edu.marmara.blm2005</groupId>
     <artifactId>subguard</artifactId>
-    <version>1.0.0-STEP4</version>
+    <version>1.0.0-STEP5</version>
     <name>SubGuard - Abonelik ve Bütçe Analizcisi (Adım 1-4)</name>
     <description>Marmara Üniversitesi BLM2005 Nesne Yönelimli Programlama Projesi (SQLite, Hazır Katalog, TCMB Canlı Kur ve Analitik Grafikler)</description>
 
@@ -32,6 +32,23 @@
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
             <version>${sqlite.version}</version>
+        </dependency>
+
+        <!-- Adım 5: Google OAuth 2.0 + Gmail REST API (Fatura Avcısı) -->
+        <dependency>
+            <groupId>com.google.api-client</groupId>
+            <artifactId>google-api-client</artifactId>
+            <version>2.7.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.oauth-client</groupId>
+            <artifactId>google-oauth-client-jetty</artifactId>
+            <version>1.36.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.apis</groupId>
+            <artifactId>google-api-services-gmail</artifactId>
+            <version>v1-rev20240520-2.0.0</version>
         </dependency>
 
         <!-- JUnit 5 Birim Test Kütüphanesi -->

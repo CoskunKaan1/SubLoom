@@ -1,0 +1,21 @@
+From: Spotify <no-reply@spotify.com>
+To: ogrenci@marun.edu.tr
+Subject: Spotify Premium Öğrenci makbuzunuz
+Date: Sat, 12 Sep 2026 14:30:00 +0300
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="SPOTIFYBOUNDARY"
+
+--SPOTIFYBOUNDARY
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Spotify Premium =C3=96=C4=9Frenci aboneli=C4=9Finiz i=C3=A7in te=C5=9Fekk=
+=C3=BCrler.
+Toplam: =E2=82=BA32,99
+Fatura d=C3=B6nemi: Aylık
+
+--SPOTIFYBOUNDARY
+Content-Type: text/html; charset=UTF-8
+
+<html><body><p>Toplam: <b>&#8378;32,99</b></p></body></html>
+--SPOTIFYBOUNDARY--
