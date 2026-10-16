@@ -8,7 +8,7 @@
     <artifactId>subguard</artifactId>
     <version>1.0.0</version>
     <name>SubGuard - Akıllı Abonelik ve Kişisel Bütçe Analizcisi</name>
-    <description>SubGuard Kişisel Bütçe ve Abonelik Analizcisi (SQLite, Hazır Katalog, TCMB Canlı Kur, E-Posta/Ekstre Avcısı ve Analitik Grafikler)</description>
+    <description>SubGuard Kişisel Bütçe ve Abonelik Analizcisi (SQLite, Hazır Katalog, TCMB Canlı Kur, E-Posta/Ekstre Tarama ve Analitik Grafikler)</description>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -34,7 +34,7 @@
             <version>${sqlite.version}</version>
         </dependency>
 
-        <!-- Google OAuth 2.0 + Gmail REST API (Fatura Avcısı) -->
+        <!-- Google OAuth 2.0 + Gmail REST API (Fatura Tarama) -->
         <dependency>
             <groupId>com.google.api-client</groupId>
             <artifactId>google-api-client</artifactId>

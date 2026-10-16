@@ -285,17 +285,17 @@ public class MainFrame extends JFrame implements BudgetObserver {
         gbc.insets = new Insets(0, 0, 4, 0);
         topBox.add(brandRow, gbc);
 
-        // İkincil Aksiyon: Fatura & Ekstre Avcısı
-        JButton btnHunter = new JButton(I18n.t("btn.hunter", "Fatura & Ekstre Avcısı"));
-        btnHunter.setFont(btnHunter.getFont().deriveFont(Font.BOLD, 12f));
-        btnHunter.setToolTipText(I18n.trEn(
+        // İkincil Aksiyon: Fatura & Ekstre Tara
+        JButton btnScanInvoices = new JButton(I18n.t("btn.scan.invoices", "Fatura & Ekstre Tara"));
+        btnScanInvoices.setFont(btnScanInvoices.getFont().deriveFont(Font.BOLD, 12f));
+        btnScanInvoices.setToolTipText(I18n.trEn(
                 "Gmail (OAuth), EML, CSV Kredi Kartı Ekstresi veya PDF Fatura/Ekstre tara",
                 "Scan Gmail (OAuth), EML, CSV Card Statement, or PDF Invoice"));
-        btnHunter.addActionListener(e -> onScanInvoicesClicked());
+        btnScanInvoices.addActionListener(e -> onScanInvoicesClicked());
 
         gbc.gridy = gridRow++;
         gbc.insets = new Insets(0, 0, 14, 0);
-        topBox.add(btnHunter, gbc);
+        topBox.add(btnScanInvoices, gbc);
 
         // Navigasyon Bölüm Başlığı
         JLabel lblMenuSection = new JLabel(activeAccount.isPersonalAccount()
@@ -438,7 +438,7 @@ public class MainFrame extends JFrame implements BudgetObserver {
             lblBrand.setForeground(ThemePalette.textPrimary());
             lblTag.setForeground(activeAccount.isCompanyAccount() ? ThemePalette.purple() : ThemePalette.primary());
             lblMenuSection.setForeground(ThemePalette.textMuted());
-            ThemePalette.styleTintedButton(btnHunter, 12, ThemePalette.info(), "8,12,8,12");
+            ThemePalette.styleTintedButton(btnScanInvoices, 12, ThemePalette.info(), "8,12,8,12");
             ThemePalette.styleElevatedCard(fxCard, 14, 10, 12, 10, 12);
             lblFxTitle.setForeground(ThemePalette.textPrimary());
             lblUsdKey.setForeground(ThemePalette.textMuted());
@@ -1101,7 +1101,9 @@ public class MainFrame extends JFrame implements BudgetObserver {
         }
         if (added > 0 || errors.length() > 0) {
             refreshTableData();
-            lblStatusBar.setText("Fatura & Ekstre Avcısı: " + added + " yeni kayıt eklendi.");
+            lblStatusBar.setText(I18n.trEn(
+                    "Fatura & Ekstre Tara: " + added + " yeni kayıt eklendi.",
+                    "Scan Invoices & Statements: " + added + " new records added."));
             if (errors.length() > 0) {
                 JOptionPane.showMessageDialog(this, errors.toString(), "Bazı kayıtlar eklenemedi",
                         JOptionPane.WARNING_MESSAGE);

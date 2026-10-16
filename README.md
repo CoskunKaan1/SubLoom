@@ -38,9 +38,8 @@ Uygulama ilk açılışta (`WelcomeAuthFrame`) kullanıcıya kullanım amacına 
 * Her abonelik için hedef iptal tarihi (`plannedCancellationDate`), yenilemeden kaç gün önce hatırlatılacağı (`1, 3, 7, 14 gün`) ve iptal nedeni/notu kaydedilebilir.
 * **Açık Bilgilendirme:** Uygulama içi iptal planlamasının gerçek sağlayıcı aboneliğini otomatik iptal etmediği açıkça belirtilir ve sağlayıcının resmi hesap/iptal sayfasına (`ServiceTemplateCatalog.getOfficialCancellationUrl`) doğrudan yönlendirme bağlantısı sunulur.
 
-### ⚙️ 5. Bağımsız Kategorili Ayarlar Penceresi (`SettingsDialog`) ve Sağ Üst `🌙` Tema İkonu
-* Ana pencerenin sağ üst köşesinde **yazısız tek bir ay ikonu (`🌙`)** ile anlık Karanlık / Açık mod geçişi yapılır.
-* Ayarlar penceresi 6 bağımsız sekmeden oluşur:
+### ⚙️ 5. Bağımsız Kategorili Ayarlar Penceresi (`SettingsDialog`)
+* Ayarlar penceresi sol menüden açılır ve 6 bağımsız sekmeden oluşur:
   1. **Görünüm ve Tema** (`Açık`, `Karanlık`, `Sistem Temasını İzle`)
   2. **Dil Tercihleri** (`Türkçe` / `English` — para biriminden bağımsız yerelleştirme `I18n`)
   3. **Sözleşmeler ve Gizlilik** (Onaylanan sözleşme sürümleri, zaman damgaları, tam metin okuma, açık kaynak lisansları, CSV veri dışa aktarma)
@@ -48,7 +47,7 @@ Uygulama ilk açılışta (`WelcomeAuthFrame`) kullanıcıya kullanım amacına 
   5. **Hesap ve Çalışma Alanı** (Hesap bilgileri, çalışma alanı değiştirme / oturum kapatma, hesabı ve verilerini kalıcı silme)
   6. **Uygulama Bilgileri** (Sürüm, mimari ve MIT lisans bilgileri)
 
-### 📧 6. Çok Kaynaklı Fatura & Ekstre Avcısı ve Canlı TCMB Döviz Kurları
+### 📧 6. Çok Kaynaklı Fatura & Ekstre Tara ve Canlı TCMB Döviz Kurları
 * **Gmail OAuth, EML, CSV ve PDF Tarayıcıları:** E-posta makbuzlarını ve kredi kartı ekstrelerini tarayarak abonelikleri otomatik tespit eder.
 * **Canlı TCMB Döviz Kuru Senkronizasyonu:** `USD`, `EUR`, `GBP` kurlarını TCMB üzerinden çeker, çevrimdışı kullanım için yerel olarak önbellekler.
 

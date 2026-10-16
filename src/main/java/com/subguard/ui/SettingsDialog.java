@@ -349,12 +349,12 @@ public class SettingsDialog extends JDialog {
         ThemePalette.styleElevatedCard(guideBox, 12, 14, 16, 14, 16);
         JLabel lblGuide = new JLabel("<html><body style='width: 470px'>" + I18n.trEn(
                 "<b>Temel Kullanım Rehberi:</b><br/>"
-                        + "• <b>Abonelik Ekleme:</b> Sol menüden yeni abonelik ekleyebilir veya hazır şablon seçebilirsiniz.<br/>"
-                        + "• <b>Fatura & Ekstre Avcısı:</b> EML e-postalarını, CSV banka ekstrelerini veya PDF faturalarını tarayabilirsiniz.<br/>"
+                        + "• <b>Abonelik Ekleme:</b> Abonelikler ekranından veya genel bakıştan yeni abonelik ekleyebilir, hazır şablon seçebilirsiniz.<br/>"
+                        + "• <b>Fatura & Ekstre Tara:</b> EML e-postalarını, CSV banka ekstrelerini veya PDF faturalarını tarayabilirsiniz.<br/>"
                         + "• <b>İptal Planlama:</b> Bir aboneliği seçip 'İptal Planla / Hatırlatıcı' ile yenileme öncesi uyarı kurabilirsiniz.",
                 "<b>Quick Usage Guide:</b><br/>"
-                        + "• <b>Add Subscription:</b> Add manually or pick from 20+ preset templates.<br/>"
-                        + "• <b>Invoice Hunter:</b> Scan EML receipts, CSV bank statements, or PDF invoices.<br/>"
+                        + "• <b>Add Subscription:</b> Add manually from Overview/Subscriptions or pick from 20+ preset templates.<br/>"
+                        + "• <b>Scan Invoices & Statements:</b> Scan EML receipts, CSV bank statements, or PDF invoices.<br/>"
                         + "• <b>Cancellation Planning:</b> Schedule reminders before renewal and open official provider links."
         ) + "</body></html>");
         lblGuide.setFont(lblGuide.getFont().deriveFont(Font.PLAIN, 12.5f));

@@ -78,12 +78,12 @@ public class TutorialDialog extends JDialog {
                     I18n.trEn("Adım 2 / 5 • İlk Aboneliğini Ekle", "Step 2 / 5 • Add Your First Subscription"),
                     I18n.trEn("İlk aboneliğinizi saniyeler içinde ekleyin.", "Add your first subscription in seconds."),
                     I18n.trEn(
-                            "Sol menüdeki '+ Abonelik Ekle' butonunu kullanarak yeni bir abonelik ekleyebilirsiniz. "
+                            "Abonelikler sekmesindeki veya Genel Bakış'taki '+ Abonelik Ekle' butonuyla yeni abonelik ekleyebilirsiniz. "
                                     + "Hazır şablon listesinden servis seçtiğinizde fiyat, para birimi ve kategori otomatik doldurulur.",
-                            "Click the '+ Add Subscription' button in the sidebar to add a subscription. Selecting a preset automatically fills in the price, currency, and category."
+                            "Click the '+ Add Subscription' button in Subscriptions or Overview to add a subscription. Selecting a preset automatically fills in the price, currency, and category."
                     ),
-                    I18n.trEn("Ayrıca 'Fatura & Ekstre Avcısı' ile e-postalarınızdan veya PDF/CSV ekstrenizden abonelikleri otomatik bulabilirsiniz.",
-                            "You can also use 'Invoice & Statement Hunter' to automatically detect subscriptions from EML, CSV, or PDF statements."),
+                    I18n.trEn("Ayrıca 'Fatura & Ekstre Tara' ile e-postalarınızdan veya PDF/CSV ekstrenizden abonelikleri otomatik bulabilirsiniz.",
+                            "You can also use 'Scan Invoices & Statements' to automatically detect subscriptions from EML, CSV, or PDF statements."),
                     I18n.trEn("+ Şimdi Örnek Abonelik Ekleme Penceresini Dene", "+ Try Opening the Add Subscription Dialog Now"),
                     onOpenAddSubscriptionAction
             ));
@@ -143,9 +143,9 @@ public class TutorialDialog extends JDialog {
                     I18n.trEn("Adım 2 / 5 • İlk Şirket Aboneliğini Ekle", "Step 2 / 5 • Add First Company Subscription"),
                     I18n.trEn("Kurumsal yazılım ve servis aboneliklerinizi kaydedin.", "Register your corporate software and SaaS subscriptions."),
                     I18n.trEn(
-                            "Sol menüdeki '+ Şirket Aboneliği / Gider Ekle' butonuyla veya 'Fatura & Ekstre Avcısı' ile "
+                            "Abonelikler sekmesindeki '+ Şirket Aboneliği Ekle' butonuyla veya 'Fatura & Ekstre Tara' ile "
                                     + "şirket kredi kartı ekstrenizi (CSV/PDF) tarayarak abonelikleri hızlıca çalışma alanınıza ekleyebilirsiniz.",
-                            "Use '+ Add Company Subscription / Expense' or scan corporate card statements (CSV/PDF) with 'Invoice & Statement Hunter'."
+                            "Use '+ Add Company Subscription' or scan corporate card statements (CSV/PDF) with 'Scan Invoices & Statements'."
                     ),
                     I18n.trEn("Katalogdaki kurumsal ve geliştirici araçları (JetBrains, GitHub, Adobe, OpenAI vb.) tek tıkla seçilebilir.",
                             "Preset templates for developer and business tools (JetBrains, GitHub, Adobe, OpenAI) can be selected with one click."),

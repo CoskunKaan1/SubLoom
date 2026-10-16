@@ -179,7 +179,7 @@ public final class LegalContractService {
                 Uygulama yalnızca aşağıdaki durumlarda dış ağ bağlantısı kurar:
                 a) TCMB Döviz Kuru Güncellemesi: Yalnızca resmi tcmb.gov.tr XML servisinden güncel döviz
                    kurlarını çekmek için salt-okunur HTTPS isteği yapılır (kullanıcı verisi paylaşılmaz).
-                b) İsteğe Bağlı Fatura & Ekstre Avcısı:
+                b) İsteğe Bağlı Fatura & Ekstre Tara:
                    - Yerel EML / CSV / PDF taraması tamamen çevrimdışı olarak cihazınızda gerçekleşir.
                    - Gmail OAuth taramasını açıkça başlatırsanız, yalnızca Google'ın resmi OAuth 2.0 ekranında
                      onay verdiğiniz salt-okunur (`gmail.readonly`) izin kapsamında abonelik fatura özetleri

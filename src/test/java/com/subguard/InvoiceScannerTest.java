@@ -22,7 +22,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Fatura ve Ekstre Avcısı (Regex ayrıştırıcı + çevrimdışı EML + CSV Banka Ekstresi + PDF Ekstre/Fatura) birim testleri.
+ * Fatura ve Ekstre Tara (Regex ayrıştırıcı + çevrimdışı EML + CSV Banka Ekstresi + PDF Ekstre/Fatura) birim testleri.
  */
 class InvoiceScannerTest {
 

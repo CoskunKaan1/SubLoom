@@ -8,6 +8,7 @@ import com.subguard.model.FinancialRecord;
 import com.subguard.model.Subscription;
 import com.subguard.pattern.singleton.AppConfigManager;
 import com.subguard.scanner.*;
+import com.subguard.util.I18n;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -21,7 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Modern "Fatura ve Ekstre Avcısı" Penceresi:
+ * Modern "Fatura ve Ekstre Tara" Penceresi:
  * Kullanıcı 5 farklı tarama stratejisinden birini seçer:
  * (Google Gmail OAuth / Demo EML / Yerel EML Klasörü / Demo CSV / Banka Ekstresi CSV / Demo PDF / PDF Fatura-Ekstre),
  * bulunan önerilerin tutar, birim, periyot veya kategorisini tabloda doğrudan düzenleyebilir
@@ -37,7 +38,9 @@ public class InvoiceScanDialog extends JDialog {
     private final List<DetectedSubscription> accepted = new ArrayList<>();
 
     public InvoiceScanDialog(Frame owner, List<FinancialRecord> existingRecords) {
-        super(owner, "Fatura ve Ekstre Avcısı — Otomatik Abonelik Tespiti (Gmail / EML / CSV / PDF)", true);
+        super(owner, I18n.trEn(
+                "Fatura & Ekstre Tara — Otomatik Abonelik Tespiti (Gmail / EML / CSV / PDF)",
+                "Scan Invoices & Statements — Auto Subscription Detection (Gmail / EML / CSV / PDF)"), true);
         this.existingRecords = existingRecords;
         setLayout(new BorderLayout(12, 12));
         ((JComponent) getContentPane()).setBorder(new EmptyBorder(16, 18, 16, 18));

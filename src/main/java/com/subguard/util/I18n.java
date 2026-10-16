@@ -72,7 +72,8 @@ public final class I18n {
         // Ortak Butonlar ve Başlıklar
         put("btn.add.personal", "+ Abonelik Ekle", "+ Add Subscription");
         put("btn.add.company", "+ Şirket Aboneliği / Gider Ekle", "+ Add Company Subscription / Expense");
-        put("btn.hunter", "Fatura & Ekstre Avcısı", "Invoice & Statement Hunter");
+        put("btn.scan.invoices", "Fatura & Ekstre Tara", "Scan Invoices & Statements");
+        put("btn.hunter", "Fatura & Ekstre Tara", "Scan Invoices & Statements");
         put("btn.edit", "Düzenle", "Edit");
         put("btn.toggle", "Duraklat / Aktif", "Pause / Resume");
         put("btn.cancel.plan", "İptal Planla / Hatırlatıcı", "Plan Cancellation / Reminder");
