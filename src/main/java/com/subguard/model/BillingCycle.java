@@ -1,23 +1,27 @@
 package com.subguard.model;
 
+import com.subguard.util.I18n;
+
 /**
  * Ödeme periyotlarını belirten Enum sınıfı.
  */
 public enum BillingCycle {
-    MONTHLY("Aylık Abonelik", 1),
-    ANNUAL("Yıllık Abonelik", 12),
-    ONE_TIME("Tek Seferlik Gider", 0);
+    MONTHLY("Aylık Abonelik", "Monthly Subscription", 1),
+    ANNUAL("Yıllık Abonelik", "Annual Subscription", 12),
+    ONE_TIME("Tek Seferlik Gider", "One-Time Expense", 0);
 
-    private final String label;
+    private final String trLabel;
+    private final String enLabel;
     private final int periodInMonths;
 
-    BillingCycle(String label, int periodInMonths) {
-        this.label = label;
+    BillingCycle(String trLabel, String enLabel, int periodInMonths) {
+        this.trLabel = trLabel;
+        this.enLabel = enLabel;
         this.periodInMonths = periodInMonths;
     }
 
     public String getLabel() {
-        return label;
+        return I18n.isEnglish() ? enLabel : trLabel;
     }
 
     public int getPeriodInMonths() {
@@ -26,6 +30,6 @@ public enum BillingCycle {
 
     @Override
     public String toString() {
-        return label;
+        return getLabel();
     }
 }

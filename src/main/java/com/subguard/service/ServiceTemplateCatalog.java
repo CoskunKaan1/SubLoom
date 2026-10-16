@@ -76,4 +76,30 @@ public final class ServiceTemplateCatalog {
         }
         return null;
     }
+
+    /**
+     * Sağlayıcının resmi hesap/iptal yönetimi sayfasının bağlantısını döndürür.
+     */
+    public static String getOfficialCancellationUrl(String title) {
+        if (title == null || title.isBlank()) {
+            return null;
+        }
+        String lower = title.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("netflix")) return "https://www.netflix.com/youraccount";
+        if (lower.contains("spotify")) return "https://www.spotify.com/account/subscription/";
+        if (lower.contains("youtube")) return "https://www.youtube.com/paid_memberships";
+        if (lower.contains("amazon")) return "https://www.amazon.com.tr/mc";
+        if (lower.contains("disney")) return "https://www.disneyplus.com/account/subscription";
+        if (lower.contains("chatgpt") || lower.contains("openai")) return "https://chatgpt.com/#settings/Subscription";
+        if (lower.contains("github")) return "https://github.com/settings/billing";
+        if (lower.contains("jetbrains")) return "https://account.jetbrains.com/licenses";
+        if (lower.contains("adobe")) return "https://account.adobe.com/plans";
+        if (lower.contains("icloud") || lower.contains("apple")) return "https://support.apple.com/tr-tr/HT202039";
+        if (lower.contains("google")) return "https://one.google.com/settings";
+        if (lower.contains("xbox") || lower.contains("microsoft")) return "https://account.microsoft.com/services";
+        if (lower.contains("playstation")) return "https://store.playstation.com/";
+        if (lower.contains("discord")) return "https://discord.com/app";
+        if (lower.contains("hepsiburada")) return "https://www.hepsiburada.com/premium";
+        return null;
+    }
 }

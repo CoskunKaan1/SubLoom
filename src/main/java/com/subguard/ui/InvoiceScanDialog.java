@@ -56,16 +56,16 @@ public class InvoiceScanDialog extends JDialog {
         lblSource.setForeground(ThemePalette.textPrimary());
         sources.add(lblSource);
 
-        addScanButton(sources, "📧 Gmail (OAuth)",
+        addScanButton(sources, "Gmail (OAuth)",
                 "Tarayıcıda Google onay ekranı açılır (salt-okunur izin)",
                 () -> new GoogleOAuthGmailScanner(appData, 50));
 
-        addScanButton(sources, "📨 Demo EML",
+        addScanButton(sources, "Demo EML",
                 "Uygulamaya gömülü 6 örnek .eml faturasını tarar — internet gerekmez",
                 () -> new LocalEmlFileScanner(
                         LocalEmlFileScanner.extractBundledDemoInvoices(appData.resolve("demo_faturalar"))));
 
-        addScanButton(sources, "📁 EML Klasörü...",
+        addScanButton(sources, "EML Klasörü...",
                 "Bilgisayarınızdaki .eml dosyalarının bulunduğu klasörü tarar",
                 () -> {
                     JFileChooser fc = new JFileChooser();
@@ -74,12 +74,12 @@ public class InvoiceScanDialog extends JDialog {
                     return new LocalEmlFileScanner(fc.getSelectedFile().toPath());
                 });
 
-        addScanButton(sources, "💳 Demo CSV Ekstre",
+        addScanButton(sources, "Demo CSV Ekstre",
                 "Uygulamaya gömülü örnek kredi kartı ekstresini (.csv) tarar ve market/akaryakıt harcamalarını eleyip abonelikleri bulur",
                 () -> new CsvBankStatementScanner(
                         CsvBankStatementScanner.extractBundledDemoCsv(appData.resolve("demo_faturalar"))));
 
-        addScanButton(sources, "📊 CSV Ekstre Seç...",
+        addScanButton(sources, "CSV Ekstre Seç...",
                 "Bilgisayarınızdaki kredi kartı/banka ekstresi (.csv) dosyasını tarar",
                 () -> {
                     JFileChooser fc = new JFileChooser();
@@ -88,12 +88,12 @@ public class InvoiceScanDialog extends JDialog {
                     return new CsvBankStatementScanner(fc.getSelectedFile().toPath());
                 });
 
-        addScanButton(sources, "📄 Demo PDF Ekstre",
+        addScanButton(sources, "Demo PDF Ekstre",
                 "Uygulamaya gömülü örnek PDF banka ekstresi / e-fatura belgesini tarar",
                 () -> new PdfInvoiceScanner(
                         PdfInvoiceScanner.createBundledDemoPdf(appData.resolve("demo_faturalar"))));
 
-        addScanButton(sources, "📑 PDF Fatura/Ekstre Seç...",
+        addScanButton(sources, "PDF Fatura/Ekstre Seç...",
                 "Bilgisayarınızdaki .pdf formatlı e-fatura veya kredi kartı ekstresini tarar",
                 () -> {
                     JFileChooser fc = new JFileChooser();
@@ -404,7 +404,7 @@ public class InvoiceScanDialog extends JDialog {
                 case 4 -> d.cycle();
                 case 5 -> d.category();
                 case 6 -> d.invoiceDate() + " • " + d.accountEmail();
-                case 7 -> duplicate.get(r) ? "⚠ Zaten kayıtlı • " + d.sourceDescription() : d.sourceDescription();
+                case 7 -> duplicate.get(r) ? "Zaten kayıtlı • " + d.sourceDescription() : d.sourceDescription();
                 default -> "";
             };
         }

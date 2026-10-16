@@ -7,6 +7,7 @@ import com.subguard.model.Currency;
 import com.subguard.model.FinancialRecord;
 import com.subguard.pattern.observer.BudgetObserver;
 import com.subguard.service.BudgetAnalysisService;
+import com.subguard.util.I18n;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -43,24 +45,36 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
         setBorder(new EmptyBorder(4, 0, 4, 0));
         setOpaque(false);
 
-        add(createChartCard("KATEGORİ BAZLI DAĞILIM", "Aylık TL cinsinden kategori payları", pieCanvas));
-        add(createChartCard("EN YÜKSEK 6 HARCAMA", "Bütçe yükü en yüksek abonelik ve giderler", barCanvas));
-        add(createChartCard("DÖVİZ & KUR RİSKİ MARUZİYETİ", "Para birimi dağılımı ve +%10 kur artışı duyarlılığı", fxCanvas));
-        add(createChartCard("HESAP / E-POSTA BAZLI DAĞILIM", "Hangi e-posta hesabı veya kartta ne kadar harcanıyor?", accountCanvas));
+        add(createChartCard(
+                () -> I18n.trEn("KATEGORİ BAZLI DAĞILIM", "SPENDING BY CATEGORY"),
+                () -> I18n.trEn("Aylık TL cinsinden kategori payları", "Monthly category share in TRY"),
+                pieCanvas));
+        add(createChartCard(
+                () -> I18n.trEn("EN YÜKSEK 6 HARCAMA", "TOP 6 EXPENSES"),
+                () -> I18n.trEn("Bütçe yükü en yüksek abonelik ve giderler", "Largest subscriptions and recurring expenses"),
+                barCanvas));
+        add(createChartCard(
+                () -> I18n.trEn("DÖVİZ & KUR RİSKİ MARUZİYETİ", "FX & CURRENCY RISK EXPOSURE"),
+                () -> I18n.trEn("Para birimi dağılımı ve +%10 kur artışı duyarlılığı", "Currency breakdown and +10% FX shock sensitivity"),
+                fxCanvas));
+        add(createChartCard(
+                () -> I18n.trEn("HESAP / E-POSTA BAZLI DAĞILIM", "BREAKDOWN BY ACCOUNT / EMAIL"),
+                () -> I18n.trEn("Hangi e-posta hesabı veya kartta ne kadar harcanıyor?", "Monthly spend distribution by email or card"),
+                accountCanvas));
 
         applyThemeStyles();
     }
 
-    private JPanel createChartCard(String title, String subtitle, JComponent canvas) {
+    private JPanel createChartCard(Supplier<String> titleSupplier, Supplier<String> subtitleSupplier, JComponent canvas) {
         JPanel card = new JPanel(new BorderLayout(0, 8));
 
         JPanel header = new JPanel(new GridLayout(2, 1, 0, 2));
         header.setOpaque(false);
 
-        JLabel lblTitle = new JLabel(title);
+        JLabel lblTitle = new JLabel(titleSupplier.get());
         lblTitle.setFont(lblTitle.getFont().deriveFont(Font.BOLD, 12.5f));
 
-        JLabel lblSub = new JLabel(subtitle);
+        JLabel lblSub = new JLabel(subtitleSupplier.get());
         lblSub.setFont(lblSub.getFont().deriveFont(Font.PLAIN, 11f));
 
         header.add(lblTitle);
@@ -71,6 +85,8 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
 
         themeUpdaters.add(() -> {
             ThemePalette.styleCard(card, 16, 14, 18, 14, 18);
+            lblTitle.setText(titleSupplier.get());
+            lblSub.setText(subtitleSupplier.get());
             lblTitle.setForeground(ThemePalette.textPrimary());
             lblSub.setForeground(ThemePalette.textMuted());
         });
@@ -144,7 +160,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
             int h = getHeight();
 
             if (total.compareTo(BigDecimal.ZERO) <= 0 || breakdown.isEmpty()) {
-                drawEmptyState(g2, h, "Görselleştirilecek aktif harcama bulunmuyor.");
+                drawEmptyState(g2, h, I18n.trEn("Görselleştirilecek aktif harcama bulunmuyor.", "No active spending to display."));
                 g2.dispose();
                 return;
             }
@@ -186,7 +202,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
                 g2.setColor(ThemePalette.categoryColor(entry.getKey()));
                 g2.fillRoundRect(legendX, legendY - 10, 10, 10, 4, 4);
                 g2.setColor(ThemePalette.textSecondary());
-                String label = String.format("%s: %.2f ₺ (%%%s)",
+                String label = String.format(I18n.isEnglish() ? "%s: %.2f ₺ (%s%%)" : "%s: %.2f ₺ (%%%s)",
                         entry.getKey().getDisplayName(), entry.getValue(), pct.toPlainString());
                 g2.drawString(label, legendX + 16, legendY);
                 legendY += 22;
@@ -221,7 +237,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
             int h = getHeight();
 
             if (sorted.isEmpty()) {
-                drawEmptyState(g2, h, "Kayıt bulunamadı.");
+                drawEmptyState(g2, h, I18n.trEn("Kayıt bulunamadı.", "No records found."));
                 g2.dispose();
                 return;
             }
@@ -282,7 +298,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
             int h = getHeight();
 
             if (total.compareTo(BigDecimal.ZERO) <= 0 || exposure.isEmpty()) {
-                drawEmptyState(g2, h, "Kur analizi için aktif harcama bulunmuyor.");
+                drawEmptyState(g2, h, I18n.trEn("Kur analizi için aktif harcama bulunmuyor.", "No active spending for FX analysis."));
                 g2.dispose();
                 return;
             }
@@ -322,7 +338,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
                 g2.setColor(getCurrencyColor(cur));
                 g2.fillRoundRect(barX, rowY - 10, 10, 10, 4, 4);
                 g2.setColor(ThemePalette.textSecondary());
-                g2.drawString(String.format("%s (%s): %.2f ₺  •  %%%s",
+                g2.drawString(String.format(I18n.isEnglish() ? "%s (%s): %.2f ₺  •  %s%%" : "%s (%s): %.2f ₺  •  %%%s",
                         cur.name(), cur.getSymbol(), val, pct.toPlainString()), barX + 16, rowY);
                 rowY += 22;
             }
@@ -335,7 +351,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
             g2.fillRoundRect(barX, boxY, barW, 28, 10, 10);
             g2.setColor(warn);
             g2.setFont(getFont().deriveFont(Font.BOLD, 11.5f));
-            g2.drawString(String.format("⚡ Kur Duyarlılığı: Döviz kurları %%10 artarsa aylık yükünüz +%.2f ₺ artar.", tenPercentShock),
+            g2.drawString(String.format(I18n.trEn("Kur Duyarlılığı: Döviz kurları %%10 artarsa aylık yükünüz +%.2f ₺ artar.", "FX Sensitivity: If FX rates increase 10%%, monthly spend rises +%.2f ₺."), tenPercentShock),
                     barX + 10, boxY + 18);
 
             g2.dispose();
@@ -372,7 +388,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
             int h = getHeight();
 
             if (accounts.isEmpty() || total.compareTo(BigDecimal.ZERO) <= 0) {
-                drawEmptyState(g2, h, "Hesap kırılımı için veri yok.");
+                drawEmptyState(g2, h, I18n.trEn("Hesap kırılımı için veri yok.", "No account data available."));
                 g2.dispose();
                 return;
             }
@@ -406,7 +422,7 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
                 Color color = accountPalette[idx % accountPalette.length];
                 g2.setFont(getFont().deriveFont(Font.PLAIN, 11.5f));
                 g2.setColor(ThemePalette.textSecondary());
-                g2.drawString("📧 " + acc, 6, startY + 13);
+                g2.drawString("" + acc, 6, startY + 13);
 
                 g2.setColor(color);
                 g2.fill(new RoundRectangle2D.Double(labelWidth, startY, barW, 16, 8, 8));

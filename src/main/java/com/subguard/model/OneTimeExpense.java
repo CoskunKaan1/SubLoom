@@ -55,6 +55,6 @@ public class OneTimeExpense extends FinancialRecord {
 
     @Override
     public String getRecordTypeLabel() {
-        return "Tek Seferlik Gider";
+        return BillingCycle.ONE_TIME.getLabel();
     }
 }

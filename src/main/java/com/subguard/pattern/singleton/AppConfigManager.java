@@ -2,6 +2,7 @@ package com.subguard.pattern.singleton;
 
 import com.subguard.model.Currency;
 
+import java.awt.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,7 +15,8 @@ import java.util.Properties;
 
 /**
  * Singleton Tasarım Deseni: Uygulama veri dizinini (AppData/Local/SubGuard),
- * kullanıcının aylık bütçe limitini, tema tercihini ve son çekilen TCMB döviz kurlarını
+ * kullanıcının aylık bütçe limitini, tema tercihini (DARK / LIGHT / SYSTEM),
+ * dil tercihini (TR / EN), aktif çalışma alanı oturumunu ve TCMB döviz kurlarını
  * tek bir örnek üzerinden yerel diskte yönetir.
  */
 public final class AppConfigManager {
@@ -67,7 +69,7 @@ public final class AppConfigManager {
 
     public void saveConfig() {
         try (OutputStream out = Files.newOutputStream(configFilePath)) {
-            properties.store(out, "SubGuard Kisisel Butce ve Abonelik Analizcisi Ayarlari");
+            properties.store(out, "SubGuard Abonelik Yonetim Platformu Ayarlari");
         } catch (IOException ignored) {
         }
     }
@@ -81,25 +83,113 @@ public final class AppConfigManager {
     }
 
     public BigDecimal getSavedMonthlyBudgetLimit() {
-        String val = properties.getProperty("monthly.budget.limit", "1500.00");
+        String activeId = getActiveAccountId().orElse("default");
+        return getSavedMonthlyBudgetLimitForWorkspace(activeId);
+    }
+
+    public BigDecimal getSavedMonthlyBudgetLimitForWorkspace(String workspaceId) {
+        String key = "monthly.budget.limit." + (workspaceId == null ? "default" : workspaceId);
+        String val = properties.getProperty(key, properties.getProperty("monthly.budget.limit", "2500.00"));
         try {
             return new BigDecimal(val);
         } catch (NumberFormatException e) {
-            return new BigDecimal("1500.00");
+            return new BigDecimal("2500.00");
         }
     }
 
     public void setSavedMonthlyBudgetLimit(BigDecimal limit) {
-        properties.setProperty("monthly.budget.limit", limit.toPlainString());
+        String activeId = getActiveAccountId().orElse("default");
+        setSavedMonthlyBudgetLimitForWorkspace(activeId, limit);
+    }
+
+    public void setSavedMonthlyBudgetLimitForWorkspace(String workspaceId, BigDecimal limit) {
+        if (limit != null) {
+            String key = "monthly.budget.limit." + (workspaceId == null ? "default" : workspaceId);
+            properties.setProperty(key, limit.toPlainString());
+            properties.setProperty("monthly.budget.limit", limit.toPlainString());
+            saveConfig();
+        }
+    }
+
+    public String getThemeMode() {
+        return properties.getProperty("ui.theme.mode",
+                Boolean.parseBoolean(properties.getProperty("ui.theme.dark", "true")) ? "DARK" : "LIGHT");
+    }
+
+    public void setThemeMode(String mode) {
+        if (mode == null) mode = "DARK";
+        properties.setProperty("ui.theme.mode", mode.toUpperCase());
+        boolean resolvedDark = resolveDarkFromMode(mode.toUpperCase());
+        properties.setProperty("ui.theme.dark", String.valueOf(resolvedDark));
         saveConfig();
     }
 
+    private boolean resolveDarkFromMode(String mode) {
+        if ("LIGHT".equalsIgnoreCase(mode)) {
+            return false;
+        }
+        if ("SYSTEM".equalsIgnoreCase(mode)) {
+            try {
+                Object winDark = Toolkit.getDefaultToolkit().getDesktopProperty("win.darkMode");
+                if (winDark instanceof Boolean b) {
+                    return b;
+                }
+            } catch (Exception ignored) {
+            }
+            return true;
+        }
+        return true;
+    }
+
     public boolean isDarkThemePreferred() {
+        String mode = properties.getProperty("ui.theme.mode");
+        if (mode != null && !mode.isBlank()) {
+            return resolveDarkFromMode(mode);
+        }
         return Boolean.parseBoolean(properties.getProperty("ui.theme.dark", "true"));
     }
 
     public void setDarkThemePreferred(boolean dark) {
+        properties.setProperty("ui.theme.mode", dark ? "DARK" : "LIGHT");
         properties.setProperty("ui.theme.dark", String.valueOf(dark));
+        saveConfig();
+    }
+
+    public String getLanguageCode() {
+        return properties.getProperty("ui.language", "tr");
+    }
+
+    public void setLanguageCode(String langCode) {
+        String normalized = "en".equalsIgnoreCase(langCode) ? "en" : "tr";
+        properties.setProperty("ui.language", normalized);
+        saveConfig();
+    }
+
+    public Optional<String> getActiveAccountId() {
+        String id = properties.getProperty("session.active_account_id");
+        return (id == null || id.isBlank()) ? Optional.empty() : Optional.of(id.trim());
+    }
+
+    public void setActiveAccountId(String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            properties.remove("session.active_account_id");
+        } else {
+            properties.setProperty("session.active_account_id", accountId.trim());
+        }
+        saveConfig();
+    }
+
+    public boolean isRememberSession() {
+        return Boolean.parseBoolean(properties.getProperty("session.remember", "true"));
+    }
+
+    public void setRememberSession(boolean remember) {
+        properties.setProperty("session.remember", String.valueOf(remember));
+        saveConfig();
+    }
+
+    public void clearActiveSession() {
+        properties.remove("session.active_account_id");
         saveConfig();
     }
 
@@ -158,5 +248,29 @@ public final class AppConfigManager {
             ts = properties.getProperty("exchange.rate.last_updated");
         }
         return (ts == null || ts.isBlank()) ? Optional.empty() : Optional.of(ts);
+    }
+
+    public java.time.LocalDate getReferenceDate() {
+        return java.time.LocalDate.now();
+    }
+
+    public double getMonthlyBudgetLimitInTRY() {
+        return getSavedMonthlyBudgetLimit().doubleValue();
+    }
+
+    public void setLanguagePreference(String langCode) {
+        setLanguageCode(langCode);
+    }
+
+    public String getLanguagePreference() {
+        return getLanguageCode();
+    }
+
+    public void setThemePreference(String mode) {
+        setThemeMode(mode);
+    }
+
+    public String getThemePreference() {
+        return getThemeMode();
     }
 }

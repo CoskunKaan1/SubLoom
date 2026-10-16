@@ -41,6 +41,6 @@ public class MonthlySubscription extends Subscription {
 
     @Override
     public String getRecordTypeLabel() {
-        return "Aylık Abonelik";
+        return BillingCycle.MONTHLY.getLabel();
     }
 }

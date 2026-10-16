@@ -8,6 +8,7 @@ import com.subguard.pattern.observer.BudgetObserver;
 import com.subguard.service.BudgetAnalysisService;
 import com.subguard.service.BudgetAnalysisService.CategoryOverlapWarning;
 import com.subguard.service.BudgetAnalysisService.SavingsRecommendation;
+import com.subguard.util.I18n;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -51,9 +52,9 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
 
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
-        JLabel title = new JLabel("🔔 YAKLAŞAN ÖDEMELER TAKVİMİ (30 GÜN)");
+        JLabel title = new JLabel(I18n.trEn("YAKLAŞAN ÖDEMELER TAKVİMİ (30 GÜN)", "UPCOMING BILLING CALENDAR (30 DAYS)"));
         title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
-        JLabel sub = new JLabel("Önümüzdeki 30 gün içindeki tahsilat tarihleri ve aciliyet durumu");
+        JLabel sub = new JLabel(I18n.trEn("Önümüzdeki 30 gün içindeki tahsilat tarihleri ve aciliyet durumu", "Billing dates and urgency status within next 30 days"));
         sub.setFont(sub.getFont().deriveFont(Font.PLAIN, 11.5f));
 
         JPanel titleStack = new JPanel(new GridLayout(2, 1, 0, 2));
@@ -76,6 +77,8 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
 
         themeUpdaters.add(() -> {
             ThemePalette.styleCard(card, 16, 16, 18, 16, 18);
+            title.setText(I18n.trEn("YAKLAŞAN ÖDEMELER TAKVİMİ (30 GÜN)", "UPCOMING BILLING CALENDAR (30 DAYS)"));
+            sub.setText(I18n.trEn("Önümüzdeki 30 gün içindeki tahsilat tarihleri ve aciliyet durumu", "Billing dates and urgency status within next 30 days"));
             title.setForeground(ThemePalette.textPrimary());
             sub.setForeground(ThemePalette.textMuted());
         });
@@ -91,9 +94,9 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
 
         JPanel titleStack = new JPanel(new GridLayout(2, 1, 0, 2));
         titleStack.setOpaque(false);
-        JLabel title = new JLabel("💡 AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI");
+        JLabel title = new JLabel(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
         title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
-        JLabel sub = new JLabel("Yıllık plana geçiş fırsatları ve aynı kategorideki çakışan abonelik uyarıları");
+        JLabel sub = new JLabel(I18n.trEn("Yıllık plana geçiş fırsatları ve aynı kategorideki çakışan abonelik uyarıları", "Annual plan savings opportunities and overlapping category warnings"));
         sub.setFont(sub.getFont().deriveFont(Font.PLAIN, 11.5f));
         titleStack.add(title);
         titleStack.add(sub);
@@ -119,6 +122,8 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
 
         themeUpdaters.add(() -> {
             ThemePalette.styleCard(card, 16, 16, 18, 16, 18);
+            title.setText(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
+            sub.setText(I18n.trEn("Yıllık plana geçiş fırsatları ve aynı kategorideki çakışan abonelik uyarıları", "Annual plan savings opportunities and overlapping category warnings"));
             title.setForeground(ThemePalette.textPrimary());
             sub.setForeground(ThemePalette.textMuted());
             ThemePalette.styleTintedBox(savingsBanner, 12, ThemePalette.success(), 10, 14, 10, 14);
@@ -145,10 +150,67 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
     private void populateUpcomingCalendar() {
         upcomingListContainer.removeAll();
         LocalDate today = LocalDate.now();
+        List<Subscription> plannedCancellations = budgetService.getPlannedCancellations();
         List<Subscription> upcoming = budgetService.getUpcomingSubscriptions(today, 30);
 
-        if (upcoming.isEmpty()) {
-            JLabel empty = new JLabel("Önümüzdeki 30 gün içinde planlanmış aktif abonelik ödemesi bulunmuyor.");
+        if (!plannedCancellations.isEmpty()) {
+            JLabel lblPlannedSec = new JLabel(com.subguard.util.I18n.trEn(
+                    "PLANLANMIŞ İPTALLER VE HATIRLATICILAR (" + plannedCancellations.size() + ")",
+                    "PLANNED CANCELLATIONS & REMINDERS (" + plannedCancellations.size() + ")"
+            ));
+            lblPlannedSec.setFont(lblPlannedSec.getFont().deriveFont(Font.BOLD, 11.5f));
+            lblPlannedSec.setForeground(ThemePalette.warning());
+            lblPlannedSec.setBorder(new EmptyBorder(0, 2, 6, 2));
+            upcomingListContainer.add(lblPlannedSec);
+
+            for (Subscription sub : plannedCancellations) {
+                JPanel pCard = new JPanel(new BorderLayout(12, 4));
+                ThemePalette.styleTintedBox(pCard, 12, ThemePalette.warning(), 10, 14, 10, 14);
+                pCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
+
+                JPanel mid = new JPanel(new GridLayout(2, 1, 0, 2));
+                mid.setOpaque(false);
+                JLabel lblName = new JLabel("" + sub.getTitle() + "  •  "
+                        + com.subguard.util.I18n.trEn("Hedef İptal: ", "Target Cancel: ")
+                        + sub.getPlannedCancellationDate());
+                lblName.setFont(lblName.getFont().deriveFont(Font.BOLD, 12.5f));
+                lblName.setForeground(ThemePalette.textPrimary());
+
+                String reasonText = (sub.getCancellationReason() == null || sub.getCancellationReason().isBlank())
+                        ? com.subguard.util.I18n.trEn("Not yok", "No note")
+                        : sub.getCancellationReason();
+                JLabel lblMeta = new JLabel(com.subguard.util.I18n.trEn(
+                        "Yenilemeden " + sub.getReminderDaysBefore() + " gün önce uyar  |  Not: " + reasonText,
+                        "Remind " + sub.getReminderDaysBefore() + " days before  |  Note: " + reasonText
+                ));
+                lblMeta.setFont(lblMeta.getFont().deriveFont(Font.PLAIN, 11f));
+                lblMeta.setForeground(ThemePalette.textSecondary());
+                mid.add(lblName);
+                mid.add(lblMeta);
+
+                JButton btnManage = new JButton(com.subguard.util.I18n.trEn("Planı Yönet", "Manage Plan"));
+                ThemePalette.styleTintedButton(btnManage, 10, ThemePalette.warning(), "5,10,5,10");
+                btnManage.setFont(btnManage.getFont().deriveFont(Font.BOLD, 11f));
+                btnManage.addActionListener(e -> {
+                    Window win = SwingUtilities.getWindowAncestor(this);
+                    CancellationPlanDialog dlg = new CancellationPlanDialog(win, sub, budgetService);
+                    dlg.setVisible(true);
+                    if (dlg.isSaved()) {
+                        if (onDataModifiedCallback != null) onDataModifiedCallback.run();
+                        refreshContent();
+                    }
+                });
+
+                pCard.add(mid, BorderLayout.CENTER);
+                pCard.add(btnManage, BorderLayout.EAST);
+                upcomingListContainer.add(pCard);
+                upcomingListContainer.add(Box.createVerticalStrut(8));
+            }
+            upcomingListContainer.add(Box.createVerticalStrut(6));
+        }
+
+        if (upcoming.isEmpty() && plannedCancellations.isEmpty()) {
+            JLabel empty = new JLabel(I18n.trEn("Önümüzdeki 30 gün içinde planlanmış aktif abonelik ödemesi bulunmuyor.", "No active subscription billing scheduled in next 30 days."));
             empty.setForeground(ThemePalette.textMuted());
             empty.setBorder(new EmptyBorder(20, 4, 20, 4));
             upcomingListContainer.add(empty);
@@ -166,7 +228,7 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
 
             Color urgencyColor = days <= 3 ? ThemePalette.danger()
                     : (days <= 7 ? ThemePalette.warning() : ThemePalette.info());
-            String badgeText = days == 0 ? "BUGÜN" : days + " Gün Kaldı";
+            String badgeText = days == 0 ? I18n.trEn("BUGÜN", "TODAY") : (days + I18n.trEn(" Gün Kaldı", " Days Left"));
 
             JLabel badge = new JLabel(badgeText, SwingConstants.CENTER);
             badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11f));
@@ -179,13 +241,13 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
             JLabel lblName = new JLabel(sub.getTitle() + "  •  " + sub.getCategory().getDisplayName());
             lblName.setFont(lblName.getFont().deriveFont(Font.BOLD, 12.5f));
             lblName.setForeground(ThemePalette.textPrimary());
-            JLabel lblMeta = new JLabel("📅 Tahsilat: " + nextDate + "  |  📧 " + sub.getAssociatedEmail());
+            JLabel lblMeta = new JLabel(I18n.trEn("Tahsilat: ", "Billing: ") + nextDate + (sub.getAssociatedEmail().isBlank() ? "" : "  |  " + sub.getAssociatedEmail()));
             lblMeta.setFont(lblMeta.getFont().deriveFont(Font.PLAIN, 11f));
             lblMeta.setForeground(ThemePalette.textMuted());
             mid.add(lblName);
             mid.add(lblMeta);
 
-            JLabel lblAmount = new JLabel(String.format("%.2f %s (%.2f ₺/ay)",
+            JLabel lblAmount = new JLabel(String.format(I18n.trEn("%.2f %s (%.2f ₺/ay)", "%.2f %s (%.2f ₺/mo)"),
                     sub.getBaseAmount(), sub.getCurrency().getSymbol(), costTRY));
             lblAmount.setFont(lblAmount.getFont().deriveFont(Font.BOLD, 12f));
             lblAmount.setForeground(ThemePalette.textPrimary());
@@ -208,7 +270,8 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         lblTotalSavingsBanner.setText(String.format(
-                "✨ Tüm aylık abonelikleri yıllık plana geçirirseniz yılda ~%.2f ₺ tasarruf edebilirsiniz",
+                I18n.trEn("Tüm aylık abonelikleri yıllık plana geçirirseniz yılda ~%.2f ₺ tasarruf edebilirsiniz",
+                        "Switching all monthly subscriptions to annual could save ~%.2f ₺/year"),
                 totalPotentialSavings));
 
         // 1. Kategori Çakışma Uyarıları
@@ -222,12 +285,12 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
                     .map(Subscription::getTitle)
                     .collect(Collectors.joining(", "));
 
-            JLabel lblWarnTitle = new JLabel("⚠ Kategori Çakışması: " + warn.category().getDisplayName()
-                    + " (" + warn.activeSubscriptions().size() + " Aktif Abonelik)");
+            JLabel lblWarnTitle = new JLabel(I18n.trEn("Kategori Çakışması: ", "Category Overlap: ") + warn.category().getDisplayName()
+                    + String.format(I18n.trEn(" (%d Aktif Abonelik)", " (%d Active Subscriptions)"), warn.activeSubscriptions().size()));
             lblWarnTitle.setFont(lblWarnTitle.getFont().deriveFont(Font.BOLD, 12f));
             lblWarnTitle.setForeground(ThemePalette.warning());
 
-            JLabel lblWarnSub = new JLabel(String.format("Servisler: %s  •  Toplam Aylık Yük: %.2f ₺",
+            JLabel lblWarnSub = new JLabel(String.format(I18n.trEn("Servisler: %s  •  Toplam Aylık Yük: %.2f ₺", "Services: %s  •  Total Monthly Cost: %.2f ₺"),
                     names, warn.totalCategoryMonthlyCostTRY()));
             lblWarnSub.setFont(lblWarnSub.getFont().deriveFont(Font.PLAIN, 11f));
             lblWarnSub.setForeground(ThemePalette.textSecondary());
@@ -247,21 +310,23 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
 
             JPanel info = new JPanel(new GridLayout(2, 1, 0, 2));
             info.setOpaque(false);
-            JLabel lblTitle = new JLabel("💎 " + rec.subscription().getTitle()
-                    + "  →  Yılda +" + String.format("%.2f ₺", rec.estimatedAnnualSavingsTRY()) + " Tasarruf");
+            JLabel lblTitle = new JLabel(rec.subscription().getTitle()
+                    + I18n.trEn("  →  Yılda +", "  →  +") + String.format("%.2f ₺", rec.estimatedAnnualSavingsTRY()) + I18n.trEn(" Tasarruf", " Annual Savings"));
             lblTitle.setFont(lblTitle.getFont().deriveFont(Font.BOLD, 12.5f));
             lblTitle.setForeground(ThemePalette.textPrimary());
 
-            JLabel lblSub = new JLabel(String.format(
-                    "Mevcut Yıllık Maliyet: %.2f ₺  •  %%17 İndirimli Yıllık Plan: %.2f ₺",
-                    rec.currentAnnualCostTRY(), rec.discountedAnnualCostTRY()));
+            JLabel lblSub = new JLabel(I18n.trEn(
+                    String.format("Mevcut Yıllık Maliyet: %.2f ₺  •  %%17 İndirimli Yıllık Plan: %.2f ₺",
+                            rec.currentAnnualCostTRY(), rec.discountedAnnualCostTRY()),
+                    String.format("Current Annual Cost: %.2f ₺  •  17%% Discounted Annual Plan: %.2f ₺",
+                            rec.currentAnnualCostTRY(), rec.discountedAnnualCostTRY())));
             lblSub.setFont(lblSub.getFont().deriveFont(Font.PLAIN, 11f));
             lblSub.setForeground(ThemePalette.textMuted());
 
             info.add(lblTitle);
             info.add(lblSub);
 
-            JButton btnConvert = new JButton("Yıllığa Geçir (%17)");
+            JButton btnConvert = new JButton(I18n.trEn("Yıllığa Geçir (%17)", "Switch to Annual (17%)"));
             btnConvert.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default; margin: 6,12,6,12");
             btnConvert.setFont(btnConvert.getFont().deriveFont(Font.BOLD, 11f));
             btnConvert.addActionListener(e -> {
@@ -280,7 +345,7 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
         }
 
         if (recs.isEmpty() && overlaps.isEmpty()) {
-            JLabel allGood = new JLabel("🎉 Harika! Tüm abonelikleriniz yıllık planda ve kategori çakışması bulunmuyor.");
+            JLabel allGood = new JLabel(I18n.trEn("Harika! Tüm abonelikleriniz yıllık planda ve kategori çakışması bulunmuyor.", "Great! All subscriptions are on annual plans and no category overlap found."));
             allGood.setForeground(ThemePalette.success());
             allGood.setBorder(new EmptyBorder(20, 4, 20, 4));
             advisorListContainer.add(allGood);

@@ -302,7 +302,7 @@ public class BudgetAnalysisService {
     }
 
     /**
-     * Bir aylık aboneliği ID'sini koruyarak indirimli yıllık aboneliğe dönüştürür.
+     * Bir aylık aboneliği ID'sini ve ek meta verilerini koruyarak indirimli yıllık aboneliğe dönüştürür.
      */
     public AnnualSubscription convertMonthlyToAnnualWithDiscount(MonthlySubscription monthly, BigDecimal discountPercent) {
         BigDecimal annualBase = monthly.getBaseAmount().multiply(new BigDecimal("12")).setScale(2, RoundingMode.HALF_UP);
@@ -318,8 +318,66 @@ public class BudgetAnalysisService {
                 monthly.getAssociatedEmail(),
                 discountPercent
         );
+        annual.copyExtendedMetadataFrom(monthly);
         updateRecord(annual);
         return annual;
+    }
+
+    /**
+     * İptal planı / hatırlatıcısı oluşturulmuş abonelikleri döndürür.
+     */
+    public List<Subscription> getPlannedCancellations() {
+        return repository.findAll().stream()
+                .filter(Subscription.class::isInstance)
+                .map(Subscription.class::cast)
+                .filter(Subscription::isCancellationPlanned)
+                .sorted(Comparator.comparing(sub ->
+                        sub.getPlannedCancellationDate() != null
+                                ? sub.getPlannedCancellationDate()
+                                : sub.getNextBillingDate(LocalDate.now())))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Şirket Yönetimi modu için departman / ekip bazlı aylık TL maliyet dağılımını döndürür.
+     */
+    public Map<String, BigDecimal> getDepartmentBreakdownInTRY() {
+        Map<String, BigDecimal> map = new LinkedHashMap<>();
+        for (FinancialRecord record : repository.findAll()) {
+            BigDecimal monthlyCost = record.calculateMonthlyCostInTRY(exchangeRateProvider);
+            if (monthlyCost.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            String dept = (record.getDepartment() == null || record.getDepartment().isBlank())
+                    ? "Genel" : record.getDepartment();
+            map.merge(dept, monthlyCost, BigDecimal::add);
+        }
+        return map.entrySet().stream()
+                .sorted(Map.Entry.<String, BigDecimal>comparingByValue().reversed())
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (a, b) -> a,
+                        LinkedHashMap::new
+                ));
+    }
+
+    public int getTotalLicenseSeats() {
+        return repository.findAll().stream()
+                .filter(Subscription.class::isInstance)
+                .map(Subscription.class::cast)
+                .filter(Subscription::isActive)
+                .mapToInt(Subscription::getLicenseTotalSeats)
+                .sum();
+    }
+
+    public int getUsedLicenseSeats() {
+        return repository.findAll().stream()
+                .filter(Subscription.class::isInstance)
+                .map(Subscription.class::cast)
+                .filter(Subscription::isActive)
+                .mapToInt(Subscription::getLicenseUsedSeats)
+                .sum();
     }
 
     public List<Subscription> getUpcomingSubscriptions(LocalDate referenceDate, int withinDays) {
@@ -353,16 +411,22 @@ public class BudgetAnalysisService {
         return repository.findAll().stream()
                 .filter(record -> categoryFilter == null || record.getCategory() == categoryFilter)
                 .filter(record -> {
-                    if (statusFilter == null || statusFilter.isBlank() || "TÜMÜ".equalsIgnoreCase(statusFilter)) {
+                    if (statusFilter == null || statusFilter.isBlank()
+                            || "TÜMÜ".equalsIgnoreCase(statusFilter)
+                            || "ALL".equalsIgnoreCase(statusFilter)) {
                         return true;
                     }
-                    if ("AKTİF".equalsIgnoreCase(statusFilter)) {
+                    if ("AKTİF".equalsIgnoreCase(statusFilter) || "ACTIVE".equalsIgnoreCase(statusFilter)) {
                         return (record instanceof Subscription sub) && sub.isActive();
                     }
-                    if ("PASİF".equalsIgnoreCase(statusFilter)) {
+                    if ("PASİF".equalsIgnoreCase(statusFilter) || "PAUSED".equalsIgnoreCase(statusFilter)) {
                         return (record instanceof Subscription sub) && !sub.isActive();
                     }
-                    if ("TEK SEFERLİK".equalsIgnoreCase(statusFilter)) {
+                    if (statusFilter.toUpperCase(Locale.ROOT).contains("İPTAL")
+                            || statusFilter.toUpperCase(Locale.ROOT).contains("CANCEL")) {
+                        return (record instanceof Subscription sub) && sub.isCancellationPlanned();
+                    }
+                    if ("TEK SEFERLİK".equalsIgnoreCase(statusFilter) || "ONE-TIME".equalsIgnoreCase(statusFilter)) {
                         return record instanceof OneTimeExpense;
                     }
                     return true;
@@ -372,13 +436,15 @@ public class BudgetAnalysisService {
                         return true;
                     }
                     boolean titleMatch = record.getTitle().toLowerCase(Locale.ROOT).contains(query);
+                    boolean deptMatch = record.getDepartment() != null
+                            && record.getDepartment().toLowerCase(Locale.ROOT).contains(query);
                     boolean emailOrVendorMatch = false;
                     if (record instanceof Subscription sub) {
                         emailOrVendorMatch = sub.getAssociatedEmail().toLowerCase(Locale.ROOT).contains(query);
                     } else if (record instanceof OneTimeExpense exp) {
                         emailOrVendorMatch = exp.getVendor().toLowerCase(Locale.ROOT).contains(query);
                     }
-                    return titleMatch || emailOrVendorMatch;
+                    return titleMatch || deptMatch || emailOrVendorMatch;
                 })
                 .collect(Collectors.toList());
     }
@@ -409,5 +475,27 @@ public class BudgetAnalysisService {
 
     public void setExchangeRateProvider(ExchangeRateProvider exchangeRateProvider) {
         this.exchangeRateProvider = Objects.requireNonNull(exchangeRateProvider);
+    }
+
+    public double calculateMonthlyFixedBurnRateInTRY(List<FinancialRecord> records) {
+        return calculateTotalMonthlyCostInTRY().doubleValue();
+    }
+
+    public double calculateAnnualizedSubscriptionCostInTRY(List<FinancialRecord> records) {
+        return calculateAnnualProjectionInTRY().doubleValue();
+    }
+
+    public List<Subscription> getUpcomingRenewals(List<FinancialRecord> records, int withinDays) {
+        return getUpcomingSubscriptions(LocalDate.now(), withinDays);
+    }
+
+    public List<Subscription> getPlannedCancellations(List<FinancialRecord> records) {
+        return getPlannedCancellations();
+    }
+
+    public Map<Category, Double> getSpendingBreakdownByCategoryInTRY(List<FinancialRecord> records) {
+        Map<Category, Double> map = new EnumMap<>(Category.class);
+        getCategoryBreakdownInTRY().forEach((k, v) -> map.put(k, v.doubleValue()));
+        return map;
     }
 }

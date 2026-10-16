@@ -72,6 +72,6 @@ public class AnnualSubscription extends Subscription {
 
     @Override
     public String getRecordTypeLabel() {
-        return "Yıllık Abonelik";
+        return BillingCycle.ANNUAL.getLabel();
     }
 }

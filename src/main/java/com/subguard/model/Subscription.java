@@ -9,12 +9,23 @@ import java.util.Objects;
 
 /**
  * Düzenli tekrarlanan abonelikleri temsil eden soyut alt sınıf (Abstract Subclass).
+ * İptal planlama, yenileme/iptal hatırlatıcıları ve şirket lisans koltuk takibini destekler.
  */
 public abstract class Subscription extends FinancialRecord implements Billable {
     private LocalDate billingStartDate;
     private boolean active;
     private String associatedEmail;
     private final BillingCycle billingCycle;
+
+    // İptal Planlama ve Hatırlatıcı Alanları
+    private boolean cancellationPlanned = false;
+    private LocalDate plannedCancellationDate = null;
+    private String cancellationReason = "";
+    private int reminderDaysBefore = 3;
+
+    // Şirket Yönetimi: Lisans ve Kullanım Alanları
+    private int licenseTotalSeats = 1;
+    private int licenseUsedSeats = 1;
 
     protected Subscription(String title, BigDecimal baseAmount, Currency currency,
                            Category category, LocalDate billingStartDate,
@@ -77,5 +88,89 @@ public abstract class Subscription extends FinancialRecord implements Billable {
 
     public BillingCycle getBillingCycle() {
         return billingCycle;
+    }
+
+    public boolean isCancellationPlanned() {
+        return cancellationPlanned;
+    }
+
+    public void setCancellationPlanned(boolean cancellationPlanned) {
+        this.cancellationPlanned = cancellationPlanned;
+    }
+
+    public LocalDate getPlannedCancellationDate() {
+        return plannedCancellationDate;
+    }
+
+    public void setPlannedCancellationDate(LocalDate plannedCancellationDate) {
+        this.plannedCancellationDate = plannedCancellationDate;
+    }
+
+    public String getCancellationReason() {
+        return cancellationReason;
+    }
+
+    public void setCancellationReason(String cancellationReason) {
+        this.cancellationReason = cancellationReason == null ? "" : cancellationReason.trim();
+    }
+
+    public int getReminderDaysBefore() {
+        return reminderDaysBefore;
+    }
+
+    public void setReminderDaysBefore(int reminderDaysBefore) {
+        this.reminderDaysBefore = Math.max(0, Math.min(60, reminderDaysBefore));
+    }
+
+    public int getLicenseTotalSeats() {
+        return licenseTotalSeats;
+    }
+
+    public void setLicenseTotalSeats(int licenseTotalSeats) {
+        this.licenseTotalSeats = Math.max(1, licenseTotalSeats);
+        if (this.licenseUsedSeats > this.licenseTotalSeats) {
+            this.licenseUsedSeats = this.licenseTotalSeats;
+        }
+    }
+
+    public int getLicenseUsedSeats() {
+        return licenseUsedSeats;
+    }
+
+    public void setLicenseUsedSeats(int licenseUsedSeats) {
+        this.licenseUsedSeats = Math.max(0, Math.min(this.licenseTotalSeats, licenseUsedSeats));
+    }
+
+    public void scheduleCancellationPlan(LocalDate plannedDate, int reminderDaysBefore, String reason) {
+        this.cancellationPlanned = true;
+        this.plannedCancellationDate = plannedDate;
+        this.setReminderDaysBefore(reminderDaysBefore);
+        this.setCancellationReason(reason);
+    }
+
+    public void clearCancellationPlan() {
+        this.cancellationPlanned = false;
+        this.plannedCancellationDate = null;
+        this.cancellationReason = "";
+    }
+
+    public LocalDate getNextRenewalDate() {
+        return getNextBillingDate(LocalDate.now());
+    }
+
+    public double getAmount() {
+        return getBaseAmount().doubleValue();
+    }
+
+    public void copyExtendedMetadataFrom(Subscription other) {
+        if (other == null) return;
+        this.setWorkspaceId(other.getWorkspaceId());
+        this.setDepartment(other.getDepartment());
+        this.setCancellationPlanned(other.isCancellationPlanned());
+        this.setPlannedCancellationDate(other.getPlannedCancellationDate());
+        this.setCancellationReason(other.getCancellationReason());
+        this.setReminderDaysBefore(other.getReminderDaysBefore());
+        this.setLicenseTotalSeats(other.getLicenseTotalSeats());
+        this.setLicenseUsedSeats(other.getLicenseUsedSeats());
     }
 }

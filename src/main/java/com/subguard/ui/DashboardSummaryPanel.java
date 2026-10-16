@@ -5,6 +5,7 @@ import com.subguard.model.FinancialRecord;
 import com.subguard.model.Subscription;
 import com.subguard.pattern.observer.BudgetObserver;
 import com.subguard.service.BudgetAnalysisService;
+import com.subguard.util.I18n;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -46,16 +47,16 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
         setBorder(new EmptyBorder(0, 0, 12, 0));
         setOpaque(false);
 
-        add(createMetricCard("AYLIK TOPLAM YÜK", lblMonthlyTotal, lblAnnualSub, null, ThemePalette::info, "₺"));
-        add(createMetricCard("BÜTÇE DURUMU", lblBudgetRemaining, lblBudgetLimitSub, miniBudgetBar, ThemePalette::success, "%"));
-        add(createMetricCard("ABONELİK & KUR RİSKİ", lblActiveCount, lblFxExposureSub, null, ThemePalette::purple, "⚡"));
-        add(createMetricCard("YAKLAŞAN ÖDEMELER", lblUpcoming, lblUpcomingSub, null, ThemePalette::warning, "🔔"));
+        add(createMetricCard(() -> I18n.trEn("AYLIK TOPLAM YÜK", "MONTHLY FIXED BURN"), lblMonthlyTotal, lblAnnualSub, null, ThemePalette::info, "₺"));
+        add(createMetricCard(() -> I18n.trEn("BÜTÇE DURUMU", "BUDGET HEALTH"), lblBudgetRemaining, lblBudgetLimitSub, miniBudgetBar, ThemePalette::success, "%"));
+        add(createMetricCard(() -> I18n.trEn("ABONELİK & KUR RİSKİ", "SUBSCRIPTIONS & FX RISK"), lblActiveCount, lblFxExposureSub, null, ThemePalette::purple, ""));
+        add(createMetricCard(() -> I18n.trEn("YAKLAŞAN ÖDEMELER", "UPCOMING PAYMENTS"), lblUpcoming, lblUpcomingSub, null, ThemePalette::warning, ""));
 
         applyThemeStyles();
         refreshSummaryCards();
     }
 
-    private JPanel createMetricCard(String title, JLabel mainVal, JLabel subVal,
+    private JPanel createMetricCard(Supplier<String> titleSupplier, JLabel mainVal, JLabel subVal,
                                     JComponent extraBottom, Supplier<Color> accentSupplier, String badgeSymbol) {
         JPanel card = new JPanel(new BorderLayout(0, 6)) {
             @Override
@@ -73,7 +74,7 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
         JPanel top = new JPanel(new BorderLayout(6, 0));
         top.setOpaque(false);
 
-        JLabel lblTitle = new JLabel(title);
+        JLabel lblTitle = new JLabel(titleSupplier.get());
         lblTitle.setFont(lblTitle.getFont().deriveFont(Font.BOLD, 10.5f));
 
         JLabel badge = new JLabel(badgeSymbol, SwingConstants.CENTER);
@@ -103,6 +104,7 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
             Color accent = accentSupplier.get();
             // Sol 20px boşluk sayesinde dikey vurgu çizgisi ile metinler asla çakışmaz
             ThemePalette.styleCard(card, 16, 14, 20, 14, 16);
+            lblTitle.setText(titleSupplier.get());
             lblTitle.setForeground(ThemePalette.textMuted());
             mainVal.setForeground(ThemePalette.textPrimary());
             subVal.setForeground(ThemePalette.textSecondary());
@@ -128,7 +130,7 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
 
         lblMonthlyTotal.setText(String.format("%.2f ₺", monthlyTotal));
         lblMonthlyTotal.setForeground(ThemePalette.textPrimary());
-        lblAnnualSub.setText(String.format("Yıllık Projeksiyon: %.2f ₺", annualTotal));
+        lblAnnualSub.setText(String.format(I18n.trEn("Yıllık Projeksiyon: %.2f ₺", "Annual Projection: %.2f ₺"), annualTotal));
         lblAnnualSub.setForeground(ThemePalette.textSecondary());
 
         double percent = 0.0;
@@ -138,13 +140,16 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
         long roundedPct = Math.round(percent);
 
         if (remaining.compareTo(BigDecimal.ZERO) >= 0) {
-            lblBudgetRemaining.setText(String.format("%.2f ₺ Kalan", remaining));
+            lblBudgetRemaining.setText(String.format(I18n.trEn("%.2f ₺ Kalan", "%.2f ₺ Remaining"), remaining));
             lblBudgetRemaining.setForeground(ThemePalette.textPrimary());
         } else {
-            lblBudgetRemaining.setText(String.format("-%.2f ₺ Aşım!", remaining.abs()));
+            lblBudgetRemaining.setText(String.format(I18n.trEn("-%.2f ₺ Aşım!", "-%.2f ₺ Over!"), remaining.abs()));
             lblBudgetRemaining.setForeground(ThemePalette.danger());
         }
-        lblBudgetLimitSub.setText(String.format("Limit: %.0f ₺  •  Doluluk: %%%d", limit, roundedPct));
+        lblBudgetLimitSub.setText(I18n.trEn(
+                String.format("Limit: %.0f ₺  •  Doluluk: %%%d", limit, roundedPct),
+                String.format("Limit: %.0f ₺  •  Usage: %d%%", limit, roundedPct)
+        ));
         lblBudgetLimitSub.setForeground(ThemePalette.textSecondary());
 
         Color barColor = ThemePalette.success();
@@ -158,22 +163,25 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
         long activeCount = budgetService.getActiveSubscriptionCount();
         int totalCount = budgetService.getAllRecords().size();
         BigDecimal fxShare = budgetService.getForeignCurrencySharePercent();
-        lblActiveCount.setText(activeCount + " Aktif / " + totalCount + " Kayıt");
+        lblActiveCount.setText(String.format(I18n.trEn("%d Aktif / %d Kayıt", "%d Active / %d Records"), activeCount, totalCount));
         lblActiveCount.setForeground(ThemePalette.textPrimary());
-        lblFxExposureSub.setText(String.format("Kur Riski: %%%s Döviz Maruziyeti", fxShare.toPlainString()));
+        lblFxExposureSub.setText(I18n.trEn(
+                String.format("Kur Riski: %%%s Döviz Maruziyeti", fxShare.toPlainString()),
+                String.format("FX Exposure: %s%% Foreign Currency", fxShare.toPlainString())
+        ));
         lblFxExposureSub.setForeground(ThemePalette.textSecondary());
 
         List<Subscription> upcoming = budgetService.getUpcomingSubscriptions(LocalDate.now(), 7);
-        lblUpcoming.setText(upcoming.size() + " Ödeme (7 Gün)");
+        lblUpcoming.setText(String.format(I18n.trEn("%d Ödeme (7 Gün)", "%d Bills (7 Days)"), upcoming.size()));
         lblUpcoming.setForeground(ThemePalette.textPrimary());
         if (upcoming.isEmpty()) {
-            lblUpcomingSub.setText("Yakın tarihte kritik ödeme yok");
+            lblUpcomingSub.setText(I18n.trEn("Yakın tarihte kritik ödeme yok", "No urgent bills in 7 days"));
             lblUpcomingSub.setForeground(ThemePalette.textSecondary());
         } else {
             Subscription nearest = upcoming.get(0);
             long days = nearest.getDaysUntilNextBilling(LocalDate.now());
-            String when = days == 0 ? "BUGÜN!" : days + " gün kaldı";
-            lblUpcomingSub.setText("En yakın: " + nearest.getTitle() + " (" + when + ")");
+            String when = days == 0 ? I18n.trEn("BUGÜN!", "TODAY!") : (days + I18n.trEn(" gün kaldı", " days left"));
+            lblUpcomingSub.setText(I18n.trEn("En yakın: ", "Nearest: ") + nearest.getTitle() + " (" + when + ")");
             lblUpcomingSub.setForeground(days <= 3 ? ThemePalette.danger() : ThemePalette.warning());
         }
     }

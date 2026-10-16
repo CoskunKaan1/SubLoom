@@ -12,6 +12,7 @@ import java.util.UUID;
 /**
  * Tüm finansal kayıtların (abonelikler ve tek seferlik harcamalar) soyut üst sınıfı (Abstract Class).
  * Kapsülleme (Encapsulation), Soyutlama (Abstraction) ve Exportable arayüzünü uygular.
+ * Çalışma alanı izolasyonu (workspaceId) ve şirket departmanı (department) alanlarını destekler.
  */
 public abstract class FinancialRecord implements Exportable {
     private final String id;
@@ -20,6 +21,8 @@ public abstract class FinancialRecord implements Exportable {
     private Currency currency;
     private Category category;
     private final LocalDate createdAt;
+    private String workspaceId = "default";
+    private String department = "Genel";
 
     protected FinancialRecord(String title, BigDecimal baseAmount, Currency currency, Category category) {
         this(UUID.randomUUID().toString().substring(0, 8), title, baseAmount, currency, category, LocalDate.now());
@@ -89,6 +92,22 @@ public abstract class FinancialRecord implements Exportable {
 
     public LocalDate getCreatedAt() {
         return createdAt;
+    }
+
+    public String getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(String workspaceId) {
+        this.workspaceId = (workspaceId == null || workspaceId.isBlank()) ? "default" : workspaceId.trim();
+    }
+
+    public String getDepartment() {
+        return department;
+    }
+
+    public void setDepartment(String department) {
+        this.department = (department == null || department.isBlank()) ? "Genel" : department.trim();
     }
 
     @Override

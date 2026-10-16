@@ -257,6 +257,62 @@ public final class ThemePalette {
                         margin));
     }
 
+    public static final Color PRIMARY = new Color(0x63, 0x66, 0xF1);
+    public static final Color SUCCESS = new Color(0x10, 0xB9, 0x81);
+    public static final Color WARNING = new Color(0xF5, 0x9E, 0x0B);
+    public static final Color DANGER = new Color(0xEF, 0x44, 0x44);
+    public static final Color ACCENT_PURPLE = new Color(0x8B, 0x5C, 0xF6);
+
+    public static Color borderSubtle() {
+        return borderColor();
+    }
+
+    public static Color primarySoft() {
+        return dark ? new Color(99, 102, 241, 38) : new Color(79, 70, 229, 22);
+    }
+
+    public static Color primaryBorder() {
+        return dark ? new Color(99, 102, 241, 110) : new Color(79, 70, 229, 85);
+    }
+
+    public static void styleCard(JComponent comp, int arc, Insets insets) {
+        styleCard(comp, arc, insets.top, insets.left, insets.bottom, insets.right);
+    }
+
+    public static void styleElevatedCard(JComponent comp, int arc, Insets insets) {
+        styleElevatedCard(comp, arc, insets.top, insets.left, insets.bottom, insets.right);
+    }
+
+    public static void styleTintedBox(JComponent comp, Color bg, Color border, int arc, Insets insets) {
+        styleTintedBox(comp, arc, PRIMARY, insets.top, insets.left, insets.bottom, insets.right);
+    }
+
+    public static void styleTintedButton(AbstractButton btn, Color bg, Color border, Color fg, int arc, Insets insets) {
+        String margin = String.format("%d,%d,%d,%d", insets.top, insets.left, insets.bottom, insets.right);
+        styleTintedButton(btn, arc, fg != null ? fg : primary(), margin);
+    }
+
+    public static void applyLookAndFeel(boolean isDarkMode) {
+        setupTheme(isDarkMode);
+    }
+
+    public static void refreshAllWindows() {
+        for (Window w : Window.getWindows()) {
+            SwingUtilities.updateComponentTreeUI(w);
+            w.repaint();
+        }
+    }
+
+    public static Font font(int style, int size) {
+        return font(style, (float) size);
+    }
+
+    public static Font font(int style, float size) {
+        Font base = UIManager.getFont("Label.font");
+        if (base == null) base = new Font(Font.DIALOG, Font.PLAIN, 13);
+        return base.deriveFont(style, size);
+    }
+
     public static String toHex(Color c) {
         return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
     }

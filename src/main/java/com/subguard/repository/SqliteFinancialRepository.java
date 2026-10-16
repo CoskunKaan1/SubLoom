@@ -17,11 +17,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
- * Adım 3: Verileri kullanıcının yerel AppData/Local/SubGuard/subguard.db SQLite veritabanında
- * kalıcı olarak saklayan Repository sınıfı.
- * Eğer SQLite sürücüsü henüz yüklenmemişse otomatik olarak yerel dosya yedeklemesine geçer.
+ * Verileri kullanıcının yerel AppData/Local/SubGuard/subguard.db SQLite veritabanında
+ * kalıcı olarak saklayan ve çalışma alanı (workspaceId) bazında veri izolasyonu sağlayan Repository sınıfı.
+ * Eski veritabanı şemalarını güvenli ALTER TABLE migration adımlarıyla otomatik günceller.
  */
 public class SqliteFinancialRepository implements Repository<FinancialRecord, String> {
 
@@ -29,6 +30,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
     private final Path fallbackFilePath;
     private boolean sqliteAvailable = false;
     private final Map<String, FinancialRecord> fallbackCache = new LinkedHashMap<>();
+    private String currentWorkspaceId = "default";
 
     public SqliteFinancialRepository() {
         this(AppConfigManager.getInstance().getDatabaseFilePath());
@@ -38,6 +40,14 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
         this.jdbcUrl = "jdbc:sqlite:" + dbFilePath.toAbsolutePath();
         this.fallbackFilePath = dbFilePath.resolveSibling("subguard_records_backup.tsv");
         initializeDatabase();
+    }
+
+    public String getCurrentWorkspaceId() {
+        return currentWorkspaceId;
+    }
+
+    public void setCurrentWorkspaceId(String workspaceId) {
+        this.currentWorkspaceId = (workspaceId == null || workspaceId.isBlank()) ? "default" : workspaceId.trim();
     }
 
     private void initializeDatabase() {
@@ -57,9 +67,28 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
                             event_date TEXT NOT NULL,
                             active INTEGER NOT NULL,
                             email_or_vendor TEXT NOT NULL,
-                            discount_percent TEXT NOT NULL
+                            discount_percent TEXT NOT NULL,
+                            workspace_id TEXT NOT NULL DEFAULT 'default',
+                            department TEXT NOT NULL DEFAULT 'Genel',
+                            cancellation_planned INTEGER NOT NULL DEFAULT 0,
+                            planned_cancellation_date TEXT NOT NULL DEFAULT '',
+                            cancellation_reason TEXT NOT NULL DEFAULT '',
+                            reminder_days_before INTEGER NOT NULL DEFAULT 3,
+                            license_total_seats INTEGER NOT NULL DEFAULT 1,
+                            license_used_seats INTEGER NOT NULL DEFAULT 1
                         )
                         """);
+
+                // Güvenli Migration: Mevcut kurulumlardaki tablolara eksik sütunları ekle
+                addColumnIfMissing(stmt, "workspace_id", "TEXT NOT NULL DEFAULT 'legacy-company'");
+                addColumnIfMissing(stmt, "department", "TEXT NOT NULL DEFAULT 'Genel'");
+                addColumnIfMissing(stmt, "cancellation_planned", "INTEGER NOT NULL DEFAULT 0");
+                addColumnIfMissing(stmt, "planned_cancellation_date", "TEXT NOT NULL DEFAULT ''");
+                addColumnIfMissing(stmt, "cancellation_reason", "TEXT NOT NULL DEFAULT ''");
+                addColumnIfMissing(stmt, "reminder_days_before", "INTEGER NOT NULL DEFAULT 3");
+                addColumnIfMissing(stmt, "license_total_seats", "INTEGER NOT NULL DEFAULT 1");
+                addColumnIfMissing(stmt, "license_used_seats", "INTEGER NOT NULL DEFAULT 1");
+
                 sqliteAvailable = true;
             }
         } catch (ClassNotFoundException | SQLException ex) {
@@ -68,8 +97,19 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
         }
     }
 
+    private void addColumnIfMissing(Statement stmt, String columnName, String definition) {
+        try {
+            stmt.execute("ALTER TABLE financial_records ADD COLUMN " + columnName + " " + definition);
+        } catch (SQLException ignored) {
+            // Sütun zaten mevcutsa hata yoksayılır
+        }
+    }
+
     @Override
     public FinancialRecord save(FinancialRecord entity) {
+        if (entity.getWorkspaceId() == null || entity.getWorkspaceId().isBlank() || "default".equals(entity.getWorkspaceId())) {
+            entity.setWorkspaceId(currentWorkspaceId);
+        }
         if (!sqliteAvailable) {
             fallbackCache.put(entity.getId(), entity);
             saveToFallbackFile();
@@ -78,8 +118,11 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
 
         String sql = """
                 INSERT OR REPLACE INTO financial_records
-                (id, record_type, title, base_amount, currency, category, created_at, event_date, active, email_or_vendor, discount_percent)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, record_type, title, base_amount, currency, category, created_at, event_date,
+                 active, email_or_vendor, discount_percent, workspace_id, department,
+                 cancellation_planned, planned_cancellation_date, cancellation_reason,
+                 reminder_days_before, license_total_seats, license_used_seats)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -100,11 +143,27 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
                 } else {
                     ps.setString(11, "0");
                 }
+                ps.setString(12, entity.getWorkspaceId());
+                ps.setString(13, entity.getDepartment());
+                ps.setInt(14, sub.isCancellationPlanned() ? 1 : 0);
+                ps.setString(15, sub.getPlannedCancellationDate() == null ? "" : sub.getPlannedCancellationDate().toString());
+                ps.setString(16, sub.getCancellationReason());
+                ps.setInt(17, sub.getReminderDaysBefore());
+                ps.setInt(18, sub.getLicenseTotalSeats());
+                ps.setInt(19, sub.getLicenseUsedSeats());
             } else if (entity instanceof OneTimeExpense exp) {
                 ps.setString(8, exp.getPurchaseDate().toString());
                 ps.setInt(9, 1);
                 ps.setString(10, exp.getVendor());
                 ps.setString(11, "0");
+                ps.setString(12, entity.getWorkspaceId());
+                ps.setString(13, entity.getDepartment());
+                ps.setInt(14, 0);
+                ps.setString(15, "");
+                ps.setString(16, "");
+                ps.setInt(17, 3);
+                ps.setInt(18, 1);
+                ps.setInt(19, 1);
             }
 
             ps.executeUpdate();
@@ -117,12 +176,17 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
     @Override
     public Optional<FinancialRecord> findById(String id) {
         if (!sqliteAvailable) {
-            return Optional.ofNullable(fallbackCache.get(id));
+            FinancialRecord rec = fallbackCache.get(id);
+            if (rec != null && rec.getWorkspaceId().equals(currentWorkspaceId)) {
+                return Optional.of(rec);
+            }
+            return Optional.empty();
         }
-        String sql = "SELECT * FROM financial_records WHERE id = ?";
+        String sql = "SELECT * FROM financial_records WHERE id = ? AND workspace_id = ?";
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, id);
+            ps.setString(2, currentWorkspaceId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return Optional.of(mapRowToRecord(rs));
@@ -137,15 +201,19 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
     @Override
     public List<FinancialRecord> findAll() {
         if (!sqliteAvailable) {
-            return new ArrayList<>(fallbackCache.values());
+            return fallbackCache.values().stream()
+                    .filter(r -> r.getWorkspaceId().equals(currentWorkspaceId))
+                    .collect(Collectors.toList());
         }
         List<FinancialRecord> list = new ArrayList<>();
-        String sql = "SELECT * FROM financial_records ORDER BY created_at DESC, title ASC";
+        String sql = "SELECT * FROM financial_records WHERE workspace_id = ? ORDER BY created_at DESC, title ASC";
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
-            while (rs.next()) {
-                list.add(mapRowToRecord(rs));
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, currentWorkspaceId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapRowToRecord(rs));
+                }
             }
             return list;
         } catch (SQLException e) {
@@ -156,17 +224,19 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
     @Override
     public void deleteById(String id) {
         if (!sqliteAvailable) {
-            if (!fallbackCache.containsKey(id)) {
+            FinancialRecord existing = fallbackCache.get(id);
+            if (existing == null || !existing.getWorkspaceId().equals(currentWorkspaceId)) {
                 throw new EntityNotFoundException(id);
             }
             fallbackCache.remove(id);
             saveToFallbackFile();
             return;
         }
-        String sql = "DELETE FROM financial_records WHERE id = ?";
+        String sql = "DELETE FROM financial_records WHERE id = ? AND workspace_id = ?";
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, id);
+            ps.setString(2, currentWorkspaceId);
             int affected = ps.executeUpdate();
             if (affected == 0) {
                 throw new EntityNotFoundException(id);
@@ -179,13 +249,17 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
     @Override
     public int count() {
         if (!sqliteAvailable) {
-            return fallbackCache.size();
+            return (int) fallbackCache.values().stream()
+                    .filter(r -> r.getWorkspaceId().equals(currentWorkspaceId))
+                    .count();
         }
-        String sql = "SELECT COUNT(*) FROM financial_records";
+        String sql = "SELECT COUNT(*) FROM financial_records WHERE workspace_id = ?";
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
-            return rs.next() ? rs.getInt(1) : 0;
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, currentWorkspaceId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
         } catch (SQLException e) {
             return 0;
         }
@@ -217,11 +291,30 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
         String emailOrVendor = rs.getString("email_or_vendor");
         BigDecimal discount = new BigDecimal(rs.getString("discount_percent"));
 
-        return switch (type) {
+        FinancialRecord rec = switch (type) {
             case "MONTHLY" -> new MonthlySubscription(id, title, amount, currency, category, createdAt, eventDate, active, emailOrVendor);
             case "ANNUAL" -> new AnnualSubscription(id, title, amount, currency, category, createdAt, eventDate, active, emailOrVendor, discount);
             default -> new OneTimeExpense(id, title, amount, currency, category, createdAt, eventDate, emailOrVendor);
         };
+
+        try {
+            rec.setWorkspaceId(rs.getString("workspace_id"));
+            rec.setDepartment(rs.getString("department"));
+            if (rec instanceof Subscription sub) {
+                sub.setCancellationPlanned(rs.getInt("cancellation_planned") == 1);
+                String cancelDateStr = rs.getString("planned_cancellation_date");
+                if (cancelDateStr != null && !cancelDateStr.isBlank()) {
+                    sub.setPlannedCancellationDate(LocalDate.parse(cancelDateStr));
+                }
+                sub.setCancellationReason(rs.getString("cancellation_reason"));
+                sub.setReminderDaysBefore(rs.getInt("reminder_days_before"));
+                sub.setLicenseTotalSeats(rs.getInt("license_total_seats"));
+                sub.setLicenseUsedSeats(rs.getInt("license_used_seats"));
+            }
+        } catch (Exception ignored) {
+        }
+
+        return rec;
     }
 
     private void loadFromFallbackFile() {
@@ -251,6 +344,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
                     case "ANNUAL" -> new AnnualSubscription(id, title, amount, currency, category, createdAt, eventDate, active, emailOrVendor, discount);
                     default -> new OneTimeExpense(id, title, amount, currency, category, createdAt, eventDate, emailOrVendor);
                 };
+                if (parts.length >= 12) rec.setWorkspaceId(parts[11]);
                 fallbackCache.put(id, rec);
             }
         } catch (Exception ignored) {
@@ -286,7 +380,8 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
                     eventDate,
                     Boolean.toString(active),
                     emailOrVendor.replace("\t", " "),
-                    discount
+                    discount,
+                    entity.getWorkspaceId()
             ));
         }
         try {
