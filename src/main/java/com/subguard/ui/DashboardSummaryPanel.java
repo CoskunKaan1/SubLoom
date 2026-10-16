@@ -9,85 +9,115 @@ import com.subguard.service.BudgetAnalysisService;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
- * Ana pencerenin üst kısmında yer alan 4 özet bütçe kartını ve bütçe doluluk çubuğunu barındıran panel.
- * BudgetObserver arayüzünü uygulayarak kayıt veya kur değiştiğinde otomatik yenilenir.
+ * Yeniden Tasarlanmış Fintech KPI Özet Şeridi:
+ * Fazla dikey alan kaplamayan, yüksek kontrastlı 4 finansal gösterge kartı.
+ * Hem Karanlık Mod (Midnight Slate) hem Aydınlık Mod (Crisp Daylight) için ThemePalette ile tam uyumludur.
  */
 public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
 
     private final BudgetAnalysisService budgetService;
+    private final List<Runnable> themeUpdaters = new ArrayList<>();
 
-    private final JLabel lblMonthlyTotalValue = new JLabel("0.00 ₺");
-    private final JLabel lblAnnualProjectionSub = new JLabel("Yıllık Projeksiyon: 0.00 ₺");
+    private final JLabel lblMonthlyTotal = new JLabel("0.00 ₺");
+    private final JLabel lblAnnualSub = new JLabel("Yıllık: 0.00 ₺");
 
-    private final JLabel lblBudgetLimitValue = new JLabel("0.00 ₺");
-    private final JLabel lblRemainingBudgetSub = new JLabel("Kalan: 0.00 ₺");
+    private final JLabel lblBudgetRemaining = new JLabel("0.00 ₺");
+    private final JLabel lblBudgetLimitSub = new JLabel("Limit: 0.00 ₺ (%0)");
+    private final MiniProgressBar miniBudgetBar = new MiniProgressBar();
 
-    private final JLabel lblActiveCountValue = new JLabel("0 Aktif");
-    private final JLabel lblTotalRecordsSub = new JLabel("Toplam Kayıt: 0");
+    private final JLabel lblActiveCount = new JLabel("0 Aktif");
+    private final JLabel lblFxExposureSub = new JLabel("Kur Riski: %0 Döviz");
 
-    private final JLabel lblUpcomingValue = new JLabel("0 Ödeme");
-    private final JLabel lblNearestUpcomingSub = new JLabel("7 gün içinde ödeme yok");
-
-    private final JProgressBar budgetProgressBar = new JProgressBar(0, 100);
-    private final JLabel lblBudgetAlertBanner = new JLabel("Bütçe durumu dengeli.");
+    private final JLabel lblUpcoming = new JLabel("0 Ödeme");
+    private final JLabel lblUpcomingSub = new JLabel("7 gün içinde ödeme yok");
 
     public DashboardSummaryPanel(BudgetAnalysisService budgetService) {
         this.budgetService = budgetService;
-        setLayout(new BorderLayout(0, 10));
-        setBorder(new EmptyBorder(10, 16, 6, 16));
+        setLayout(new GridLayout(1, 4, 14, 0));
+        setBorder(new EmptyBorder(0, 0, 12, 0));
+        setOpaque(false);
 
-        JPanel cardsGrid = new JPanel(new GridLayout(1, 4, 14, 0));
-        cardsGrid.add(createMetricCard("AYLIK TOPLAM MALİYET", lblMonthlyTotalValue, lblAnnualProjectionSub, new Color(59, 130, 246)));
-        cardsGrid.add(createMetricCard("AYLIK BÜTÇE LİMİTİ", lblBudgetLimitValue, lblRemainingBudgetSub, new Color(16, 185, 129)));
-        cardsGrid.add(createMetricCard("AKTİF ABONELİKLER", lblActiveCountValue, lblTotalRecordsSub, new Color(139, 92, 246)));
-        cardsGrid.add(createMetricCard("YAKLAŞAN ÖDEMELER (7 GÜN)", lblUpcomingValue, lblNearestUpcomingSub, new Color(245, 158, 11)));
+        add(createMetricCard("AYLIK TOPLAM YÜK", lblMonthlyTotal, lblAnnualSub, null, ThemePalette::info, "₺"));
+        add(createMetricCard("BÜTÇE DURUMU", lblBudgetRemaining, lblBudgetLimitSub, miniBudgetBar, ThemePalette::success, "%"));
+        add(createMetricCard("ABONELİK & KUR RİSKİ", lblActiveCount, lblFxExposureSub, null, ThemePalette::purple, "⚡"));
+        add(createMetricCard("YAKLAŞAN ÖDEMELER", lblUpcoming, lblUpcomingSub, null, ThemePalette::warning, "🔔"));
 
-        JPanel progressContainer = new JPanel(new BorderLayout(12, 4));
-        progressContainer.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(120, 120, 120, 60), 1, true),
-                new EmptyBorder(8, 12, 8, 12)
-        ));
-
-        budgetProgressBar.setStringPainted(true);
-        budgetProgressBar.setPreferredSize(new Dimension(200, 22));
-        lblBudgetAlertBanner.setFont(lblBudgetAlertBanner.getFont().deriveFont(Font.BOLD, 12.5f));
-
-        progressContainer.add(lblBudgetAlertBanner, BorderLayout.WEST);
-        progressContainer.add(budgetProgressBar, BorderLayout.CENTER);
-
-        add(cardsGrid, BorderLayout.CENTER);
-        add(progressContainer, BorderLayout.SOUTH);
-
+        applyThemeStyles();
         refreshSummaryCards();
     }
 
-    private JPanel createMetricCard(String headerTitle, JLabel mainValueLabel, JLabel subtitleLabel, Color accentColor) {
-        JPanel card = new JPanel(new BorderLayout(0, 6));
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(3, 0, 0, 0, accentColor),
-                BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(new Color(128, 128, 128, 60), 1),
-                        new EmptyBorder(10, 14, 10, 14)
-                )
-        ));
+    private JPanel createMetricCard(String title, JLabel mainVal, JLabel subVal,
+                                    JComponent extraBottom, Supplier<Color> accentSupplier, String badgeSymbol) {
+        JPanel card = new JPanel(new BorderLayout(0, 6)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(accentSupplier.get());
+                g2.fill(new RoundRectangle2D.Double(6, 14, 4, Math.max(12, getHeight() - 28), 4, 4));
+                g2.dispose();
+            }
+        };
 
-        JLabel lblHeader = new JLabel(headerTitle);
-        lblHeader.setFont(lblHeader.getFont().deriveFont(Font.BOLD, 11f));
-        lblHeader.setForeground(new Color(150, 155, 165));
+        // Üst Satır: Başlık + İkon Kapsülü
+        JPanel top = new JPanel(new BorderLayout(6, 0));
+        top.setOpaque(false);
 
-        mainValueLabel.setFont(mainValueLabel.getFont().deriveFont(Font.BOLD, 20f));
-        subtitleLabel.setFont(subtitleLabel.getFont().deriveFont(Font.PLAIN, 12f));
+        JLabel lblTitle = new JLabel(title);
+        lblTitle.setFont(lblTitle.getFont().deriveFont(Font.BOLD, 10.5f));
 
-        card.add(lblHeader, BorderLayout.NORTH);
-        card.add(mainValueLabel, BorderLayout.CENTER);
-        card.add(subtitleLabel, BorderLayout.SOUTH);
+        JLabel badge = new JLabel(badgeSymbol, SwingConstants.CENTER);
+        badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11.5f));
+        badge.setPreferredSize(new Dimension(28, 24));
+
+        top.add(lblTitle, BorderLayout.WEST);
+        top.add(badge, BorderLayout.EAST);
+
+        // Ana Değer
+        mainVal.setFont(mainVal.getFont().deriveFont(Font.BOLD, 20.5f));
+
+        // Alt Bilgi + Varsa Mini İlerleme Çubuğu
+        JPanel bottomBox = new JPanel(new BorderLayout(0, 5));
+        bottomBox.setOpaque(false);
+        subVal.setFont(subVal.getFont().deriveFont(Font.PLAIN, 11.5f));
+        bottomBox.add(subVal, BorderLayout.NORTH);
+        if (extraBottom != null) {
+            bottomBox.add(extraBottom, BorderLayout.SOUTH);
+        }
+
+        card.add(top, BorderLayout.NORTH);
+        card.add(mainVal, BorderLayout.CENTER);
+        card.add(bottomBox, BorderLayout.SOUTH);
+
+        themeUpdaters.add(() -> {
+            Color accent = accentSupplier.get();
+            // Sol 20px boşluk sayesinde dikey vurgu çizgisi ile metinler asla çakışmaz
+            ThemePalette.styleCard(card, 16, 14, 20, 14, 16);
+            lblTitle.setForeground(ThemePalette.textMuted());
+            mainVal.setForeground(ThemePalette.textPrimary());
+            subVal.setForeground(ThemePalette.textSecondary());
+            badge.setForeground(accent);
+            ThemePalette.styleTintedBox(badge, 8, accent, 0, 0, 0, 0);
+        });
+
         return card;
+    }
+
+    public final void applyThemeStyles() {
+        for (Runnable updater : themeUpdaters) {
+            updater.run();
+        }
+        refreshSummaryCards();
     }
 
     public final void refreshSummaryCards() {
@@ -96,52 +126,55 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
         BigDecimal limit = budgetService.getMonthlyBudgetLimitTRY();
         BigDecimal remaining = budgetService.calculateRemainingBudgetInTRY();
 
-        lblMonthlyTotalValue.setText(String.format("%.2f ₺", monthlyTotal));
-        lblAnnualProjectionSub.setText(String.format("Yıllık Projeksiyon: %.2f ₺", annualTotal));
+        lblMonthlyTotal.setText(String.format("%.2f ₺", monthlyTotal));
+        lblMonthlyTotal.setForeground(ThemePalette.textPrimary());
+        lblAnnualSub.setText(String.format("Yıllık Projeksiyon: %.2f ₺", annualTotal));
+        lblAnnualSub.setForeground(ThemePalette.textSecondary());
 
-        lblBudgetLimitValue.setText(String.format("%.2f ₺", limit));
-        if (remaining.compareTo(BigDecimal.ZERO) >= 0) {
-            lblRemainingBudgetSub.setText(String.format("Kalan Bütçe: +%.2f ₺", remaining));
-            lblRemainingBudgetSub.setForeground(new Color(34, 197, 94));
-        } else {
-            lblRemainingBudgetSub.setText(String.format("Limit Aşımı: %.2f ₺", remaining));
-            lblRemainingBudgetSub.setForeground(new Color(239, 68, 68));
+        double percent = 0.0;
+        if (limit.compareTo(BigDecimal.ZERO) > 0) {
+            percent = monthlyTotal.divide(limit, 4, RoundingMode.HALF_UP).doubleValue() * 100.0;
         }
+        long roundedPct = Math.round(percent);
 
-        long activeSubs = budgetService.getActiveSubscriptionCount();
-        int totalRecords = budgetService.getAllRecords().size();
-        lblActiveCountValue.setText(activeSubs + " Aktif Abonelik");
-        lblTotalRecordsSub.setText("Toplam Kayıt: " + totalRecords);
+        if (remaining.compareTo(BigDecimal.ZERO) >= 0) {
+            lblBudgetRemaining.setText(String.format("%.2f ₺ Kalan", remaining));
+            lblBudgetRemaining.setForeground(ThemePalette.textPrimary());
+        } else {
+            lblBudgetRemaining.setText(String.format("-%.2f ₺ Aşım!", remaining.abs()));
+            lblBudgetRemaining.setForeground(ThemePalette.danger());
+        }
+        lblBudgetLimitSub.setText(String.format("Limit: %.0f ₺  •  Doluluk: %%%d", limit, roundedPct));
+        lblBudgetLimitSub.setForeground(ThemePalette.textSecondary());
 
-        LocalDate today = LocalDate.now();
-        List<Subscription> upcoming = budgetService.getUpcomingSubscriptions(today, 7);
-        lblUpcomingValue.setText(upcoming.size() + " Abonelik");
+        Color barColor = ThemePalette.success();
+        if (percent > 100.0) {
+            barColor = ThemePalette.danger();
+        } else if (percent >= 80.0) {
+            barColor = ThemePalette.warning();
+        }
+        miniBudgetBar.setProgress(Math.min(1.0, Math.max(0.0, percent / 100.0)), barColor);
+
+        long activeCount = budgetService.getActiveSubscriptionCount();
+        int totalCount = budgetService.getAllRecords().size();
+        BigDecimal fxShare = budgetService.getForeignCurrencySharePercent();
+        lblActiveCount.setText(activeCount + " Aktif / " + totalCount + " Kayıt");
+        lblActiveCount.setForeground(ThemePalette.textPrimary());
+        lblFxExposureSub.setText(String.format("Kur Riski: %%%s Döviz Maruziyeti", fxShare.toPlainString()));
+        lblFxExposureSub.setForeground(ThemePalette.textSecondary());
+
+        List<Subscription> upcoming = budgetService.getUpcomingSubscriptions(LocalDate.now(), 7);
+        lblUpcoming.setText(upcoming.size() + " Ödeme (7 Gün)");
+        lblUpcoming.setForeground(ThemePalette.textPrimary());
         if (upcoming.isEmpty()) {
-            lblNearestUpcomingSub.setText("7 gün içinde yenilenme yok");
+            lblUpcomingSub.setText("Yakın tarihte kritik ödeme yok");
+            lblUpcomingSub.setForeground(ThemePalette.textSecondary());
         } else {
             Subscription nearest = upcoming.get(0);
-            lblNearestUpcomingSub.setText(String.format("En yakın: %s (%d gün)",
-                    nearest.getTitle(), nearest.getDaysUntilNextBilling(today)));
-        }
-
-        int usagePercent = 0;
-        if (limit.compareTo(BigDecimal.ZERO) > 0) {
-            usagePercent = monthlyTotal.multiply(new BigDecimal("100"))
-                    .divide(limit, 0, RoundingMode.HALF_UP)
-                    .intValue();
-        }
-        budgetProgressBar.setValue(Math.min(usagePercent, 100));
-        budgetProgressBar.setString("Bütçe Kullanımı: %" + usagePercent);
-
-        if (monthlyTotal.compareTo(limit) > 0) {
-            BigDecimal exceeded = monthlyTotal.subtract(limit);
-            lblBudgetAlertBanner.setText(String.format("UYARI: Aylık bütçe limiti %.2f ₺ aşıldı!", exceeded));
-            lblBudgetAlertBanner.setForeground(new Color(239, 68, 68));
-            budgetProgressBar.setForeground(new Color(239, 68, 68));
-        } else {
-            lblBudgetAlertBanner.setText("Bütçe Durumu: Aylık limit dahilinde");
-            lblBudgetAlertBanner.setForeground(new Color(34, 197, 94));
-            budgetProgressBar.setForeground(new Color(59, 130, 246));
+            long days = nearest.getDaysUntilNextBilling(LocalDate.now());
+            String when = days == 0 ? "BUGÜN!" : days + " gün kaldı";
+            lblUpcomingSub.setText("En yakın: " + nearest.getTitle() + " (" + when + ")");
+            lblUpcomingSub.setForeground(days <= 3 ? ThemePalette.danger() : ThemePalette.warning());
         }
     }
 
@@ -173,5 +206,39 @@ public class DashboardSummaryPanel extends JPanel implements BudgetObserver {
     @Override
     public void onBudgetExceeded(BudgetExceededException exception) {
         refreshSummaryCards();
+    }
+
+    /**
+     * Kart içinde zarif ince bütçe doluluk çubuğu.
+     */
+    private static class MiniProgressBar extends JComponent {
+        private double ratio = 0.0;
+        private Color fillColor = ThemePalette.success();
+
+        MiniProgressBar() {
+            setPreferredSize(new Dimension(100, 6));
+        }
+
+        void setProgress(double ratio, Color color) {
+            this.ratio = ratio;
+            this.fillColor = color;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int w = getWidth();
+            int h = getHeight();
+            g2.setColor(ThemePalette.borderColor());
+            g2.fillRoundRect(0, 0, w, h, h, h);
+            int fillW = (int) Math.round(w * ratio);
+            if (fillW > 0) {
+                g2.setColor(fillColor);
+                g2.fillRoundRect(0, 0, Math.max(h, fillW), h, h, h);
+            }
+            g2.dispose();
+        }
     }
 }

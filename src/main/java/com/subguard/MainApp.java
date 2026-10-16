@@ -35,7 +35,14 @@ public class MainApp {
             seedInitialData(budgetService);
         }
 
-        // 4. Masaüstü Penceresini Event Dispatch Thread Üzerinde Aç ve Öne Getir
+        // 4. Açılmadan Önce Güncelleme (Canlı Döviz Kurları ve Abonelik Katalog Fiyatları)
+        try {
+            rateProvider.refreshRatesFromTcmb();
+        } catch (Exception ignored) {
+        }
+        budgetService.syncSubscriptionCatalogPrices();
+
+        // 5. Masaüstü Penceresini Event Dispatch Thread Üzerinde Aç ve Öne Getir
         SwingUtilities.invokeLater(() -> {
             MainFrame mainFrame = new MainFrame(budgetService, rateProvider, repository.isSqliteActive());
             mainFrame.setVisible(true);

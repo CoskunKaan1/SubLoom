@@ -1,10 +1,12 @@
 package com.subguard.pattern.strategy;
 
+import com.subguard.model.Currency;
+import com.subguard.pattern.singleton.AppConfigManager;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-import com.subguard.model.Currency;
 
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
@@ -20,22 +22,36 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Adım 4 Strategy Deseni: Türkiye Cumhuriyet Merkez Bankası (TCMB) resmi XML servisinden
+ * Strategy Deseni: Türkiye Cumhuriyet Merkez Bankası (TCMB) resmi XML servisinden
  * (https://www.tcmb.gov.tr/kurlar/today.xml) canlı USD, EUR ve GBP kurlarını çeken sınıf.
- * İnternet bağlantısı yoksa FixedExchangeRateProvider yedek stratejisine (Fallback) düşer.
+ * Çekilen kurları AppConfigManager ile yerel önbelleğe kaydeder; çevrimdışı açılışta
+ * son kaydedilen kurları yükler.
  */
 public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
 
     private static final String TCMB_TODAY_XML_URL = "https://www.tcmb.gov.tr/kurlar/today.xml";
     private final FixedExchangeRateProvider fallbackProvider = new FixedExchangeRateProvider();
     private boolean liveFetched = false;
-    private String lastUpdatedTime = "Henüz güncellenmedi (Varsayılan Kur)";
+    private boolean loadedFromDiskCache = false;
+    private String lastUpdatedTime = "Varsayılan Kur";
 
     public TcmbLiveExchangeRateProvider() {
+        loadCachedRatesFromDisk();
+    }
+
+    private void loadCachedRatesFromDisk() {
+        AppConfigManager config = AppConfigManager.getInstance();
+        for (Currency currency : new Currency[]{Currency.USD, Currency.EUR, Currency.GBP}) {
+            config.getCachedExchangeRate(currency).ifPresent(rate -> {
+                fallbackProvider.updateRate(currency, rate);
+                loadedFromDiskCache = true;
+            });
+        }
+        config.getLastRateUpdateTimestamp().ifPresent(ts -> this.lastUpdatedTime = ts);
     }
 
     /**
-     * TCMB sunucusuna bağlanarak güncel kurları çeker ve önbelleği günceller.
+     * TCMB sunucusuna bağlanarak güncel kurları çeker ve yerel disk önbelleğini günceller.
      *
      * @return Canlı kur başarıyla çekildiyse true, çevrimdışı yedeğe düşüldüyse false
      */
@@ -56,18 +72,34 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
             if (response.statusCode() == 200 && response.body() != null) {
                 parseTcmbXml(response.body());
                 liveFetched = true;
-                lastUpdatedTime = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+                lastUpdatedTime = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"));
+                persistRatesToDisk();
                 return true;
             }
         } catch (Exception ignored) {
-            // Çevrimdışı durumda uygulama çökmez, fallbackProvider kurları kullanılır
+            // Çevrimdışı durumda uygulama çökmez, önbellekteki veya varsayılan kurlar kullanılır
         }
         liveFetched = false;
         return false;
     }
 
+    private void persistRatesToDisk() {
+        AppConfigManager config = AppConfigManager.getInstance();
+        config.saveCachedExchangeRate(Currency.USD, fallbackProvider.getRateToTRY(Currency.USD));
+        config.saveCachedExchangeRate(Currency.EUR, fallbackProvider.getRateToTRY(Currency.EUR));
+        config.saveCachedExchangeRate(Currency.GBP, fallbackProvider.getRateToTRY(Currency.GBP));
+        config.saveLastRateUpdateTimestamp(lastUpdatedTime);
+    }
+
     private void parseTcmbXml(String xmlContent) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        // XXE (XML External Entity) güvenlik sıkılaştırması
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setExpandEntityReferences(false);
+
         DocumentBuilder builder = factory.newDocumentBuilder();
         Document doc = builder.parse(new ByteArrayInputStream(xmlContent.getBytes(StandardCharsets.UTF_8)));
         doc.getDocumentElement().normalize();
@@ -76,33 +108,32 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
         for (int i = 0; i < currencyNodes.getLength(); i++) {
             Element element = (Element) currencyNodes.item(i);
             String code = element.getAttribute("CurrencyCode");
-            String forexSelling = getTagText(element, "ForexSelling");
-            if (forexSelling == null || forexSelling.isBlank()) {
-                forexSelling = getTagText(element, "BanknoteSelling");
-            }
-            if (forexSelling != null && !forexSelling.isBlank()) {
-                BigDecimal rate = new BigDecimal(forexSelling.trim().replace(",", ".")).setScale(2, RoundingMode.HALF_UP);
-                switch (code) {
-                    case "USD" -> fallbackProvider.updateRate(Currency.USD, rate);
-                    case "EUR" -> fallbackProvider.updateRate(Currency.EUR, rate);
-                    case "GBP" -> fallbackProvider.updateRate(Currency.GBP, rate);
-                    default -> {
-                    }
+
+            if ("USD".equals(code) || "EUR".equals(code) || "GBP".equals(code)) {
+                String sellingStr = getElementValue(element, "ForexSelling");
+                if (sellingStr == null || sellingStr.isBlank()) {
+                    sellingStr = getElementValue(element, "BanknoteSelling");
+                }
+                if (sellingStr != null && !sellingStr.isBlank()) {
+                    BigDecimal rate = new BigDecimal(sellingStr.trim().replace(",", "."))
+                            .setScale(2, RoundingMode.HALF_UP);
+                    fallbackProvider.updateRate(Currency.valueOf(code), rate);
                 }
             }
         }
     }
 
-    private String getTagText(Element parent, String tagName) {
+    private String getElementValue(Element parent, String tagName) {
         NodeList list = parent.getElementsByTagName(tagName);
-        if (list.getLength() > 0 && list.item(0) != null) {
-            return list.item(0).getTextContent();
+        if (list.getLength() > 0 && list.item(0).getFirstChild() != null) {
+            return list.item(0).getFirstChild().getNodeValue();
         }
         return null;
     }
 
     public void setManualRate(Currency currency, BigDecimal rate) {
         fallbackProvider.updateRate(currency, rate);
+        persistRatesToDisk();
     }
 
     public boolean isLiveFetched() {
@@ -125,6 +156,12 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
 
     @Override
     public String getProviderName() {
-        return liveFetched ? "TCMB Canlı Kur (" + lastUpdatedTime + ")" : "Çevrimdışı / Sabit Kur";
+        if (liveFetched) {
+            return "TCMB Canlı Kur (" + lastUpdatedTime + ")";
+        }
+        if (loadedFromDiskCache) {
+            return "TCMB Önbellek (" + lastUpdatedTime + ")";
+        }
+        return "Çevrimdışı / Sabit Kur";
     }
 }

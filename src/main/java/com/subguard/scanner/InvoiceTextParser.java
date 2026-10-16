@@ -11,15 +11,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Adım 5: E-posta konu/gövde metinlerinden Regex ile servis adı, tutar, para birimi ve
- * ödeme periyodunu çıkaran ortak ayrıştırıcı. Tüm InvoiceScanner stratejileri bunu paylaşır
- * (kod tekrarını önler — DRY).
+ * E-posta konu/gövde metinlerinden ve banka ekstresi satırlarından Regex ile servis adı,
+ * tutar, para birimi ve ödeme periyodunu çıkaran ortak ayrıştırıcı.
  */
 public final class InvoiceTextParser {
 
+    private static final Locale TR_LOCALE = Locale.forLanguageTag("tr-TR");
+
     /** Fatura olduğunu gösteren anahtar kelimeler (TR + EN). */
     private static final Pattern INVOICE_KEYWORDS = Pattern.compile(
-            "(fatura|makbuz|ödeme|odeme|abonelik|yenilen|receipt|invoice|payment|subscription|renew)",
+            "(fatura|makbuz|ödeme|odeme|abonelik|yenilen|receipt|invoice|payment|subscription|renew|ekstre)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** Sembol/kod tutardan önce: "$20.00", "USD 20,00", "₺229,99", "TL 59.99" */
@@ -32,8 +33,20 @@ public final class InvoiceTextParser {
             "(\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{2})|\\d+(?:[.,]\\d{2})?)\\s?(₺|TL|TRY|\\$|USD|€|EUR|£|GBP)",
             Pattern.CASE_INSENSITIVE);
 
+    /** Açıkça aylık olduğunu belirten ifadeler */
+    private static final Pattern EXPLICIT_MONTHLY_HINT = Pattern.compile(
+            "(fatura dönemi:\\s*aylık|aylık abonelik|aylık plan|monthly subscription|per month|/ay|aylık üyelik)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** Yıllık abonelik ipuçları */
     private static final Pattern ANNUAL_HINT = Pattern.compile(
-            "(yıllık|yillik|annual|yearly|/yıl|per year|12 ay)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            "(yıllık abonelik|yıllık plan|yıllık üyelik|yıllık fatura|annual|yearly|/yıl|per year)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** Tanıtım/reklam cümlelerinde geçen yanıltıcı yıllık ifadeleri filtrelemek için */
+    private static final Pattern PROMO_LINE_FILTER = Pattern.compile(
+            "(tasarruf|geçerek|indirim fırsatı|sabit fiyat garantisi|kampanya)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** Bilinen servis anahtar kelimeleri → (görünen ad, kategori). Sıra önemlidir. */
     private static final Map<String, Object[]> KNOWN_SERVICES = new LinkedHashMap<>();
@@ -44,6 +57,7 @@ public final class InvoiceTextParser {
         KNOWN_SERVICES.put("youtube", new Object[]{"YouTube Premium", Category.STREAMING});
         KNOWN_SERVICES.put("disney", new Object[]{"Disney+", Category.STREAMING});
         KNOWN_SERVICES.put("amazon prime", new Object[]{"Amazon Prime", Category.STREAMING});
+        KNOWN_SERVICES.put("prime video", new Object[]{"Amazon Prime", Category.STREAMING});
         KNOWN_SERVICES.put("blutv", new Object[]{"BluTV", Category.STREAMING});
         KNOWN_SERVICES.put("exxen", new Object[]{"Exxen", Category.STREAMING});
         KNOWN_SERVICES.put("openai", new Object[]{"ChatGPT Plus", Category.SOFTWARE});
@@ -52,6 +66,7 @@ public final class InvoiceTextParser {
         KNOWN_SERVICES.put("jetbrains", new Object[]{"JetBrains", Category.SOFTWARE});
         KNOWN_SERVICES.put("adobe", new Object[]{"Adobe Creative Cloud", Category.SOFTWARE});
         KNOWN_SERVICES.put("icloud", new Object[]{"Apple iCloud+", Category.CLOUD});
+        KNOWN_SERVICES.put("apple.com/bill", new Object[]{"Apple iCloud+", Category.CLOUD});
         KNOWN_SERVICES.put("google one", new Object[]{"Google One", Category.CLOUD});
         KNOWN_SERVICES.put("dropbox", new Object[]{"Dropbox", Category.CLOUD});
         KNOWN_SERVICES.put("xbox", new Object[]{"Xbox Game Pass", Category.GAMING});
@@ -68,13 +83,33 @@ public final class InvoiceTextParser {
     }
 
     /**
-     * @param from        Gönderen başlığı
-     * @param subject     Konu
-     * @param body        Düz metin gövde
-     * @param date        E-posta tarihi
-     * @param accountMail E-postanın geldiği hesap (abonelik e-postası olarak atanır)
-     * @param source      Kaynak açıklaması (dosya adı, Gmail mesaj ID vb.)
+     * Türkçe büyük İ/I harflerini ASCII/Türkçe uyumlu küçük harfe dönüştürür ("İCLOUD" -> "icloud").
      */
+    public static String normalizeForSearch(String input) {
+        if (input == null) {
+            return "";
+        }
+        return input
+                .replace('İ', 'i')
+                .replace('I', 'i')
+                .replace('ı', 'i')
+                .toLowerCase(TR_LOCALE)
+                .replace("i\u0307", "i");
+    }
+
+    /**
+     * Bilinen bir dijital abonelik servisiyle eşleşip eşleşmediğini döndürür.
+     */
+    public static Optional<Object[]> matchKnownService(String text) {
+        String normalized = normalizeForSearch(text);
+        for (Map.Entry<String, Object[]> e : KNOWN_SERVICES.entrySet()) {
+            if (normalized.contains(e.getKey())) {
+                return Optional.of(e.getValue());
+            }
+        }
+        return Optional.empty();
+    }
+
     public static Optional<DetectedSubscription> parse(String from, String subject, String body,
                                                        LocalDate date, String accountMail, String source) {
         String safeFrom = from == null ? "" : from;
@@ -86,24 +121,20 @@ public final class InvoiceTextParser {
             return Optional.empty();
         }
 
-        String lower = all.toLowerCase(Locale.ROOT);
         String serviceName = null;
         Category category = Category.OTHER;
-        for (Map.Entry<String, Object[]> e : KNOWN_SERVICES.entrySet()) {
-            if (lower.contains(e.getKey())) {
-                serviceName = (String) e.getValue()[0];
-                category = (Category) e.getValue()[1];
-                break;
-            }
-        }
-        if (serviceName == null) {
+        Optional<Object[]> matched = matchKnownService(all);
+        if (matched.isPresent()) {
+            serviceName = (String) matched.get()[0];
+            category = (Category) matched.get()[1];
+        } else {
             serviceName = extractSenderName(safeFrom);
             if (serviceName == null) {
                 return Optional.empty();
             }
         }
 
-        // Önce konu, sonra gövde aranır (konudaki tutar genelde toplam tutardır)
+        // Önce konu, sonra gövde aranır
         Object[] amountInfo = findAmount(safeSubject);
         if (amountInfo == null) {
             amountInfo = findAmount(safeBody);
@@ -112,8 +143,7 @@ public final class InvoiceTextParser {
             return Optional.empty();
         }
 
-        BillingCycle cycle = ANNUAL_HINT.matcher(safeSubject + " " + safeBody).find()
-                ? BillingCycle.ANNUAL : BillingCycle.MONTHLY;
+        BillingCycle cycle = detectBillingCycle(safeSubject, safeBody);
 
         return Optional.of(new DetectedSubscription(
                 serviceName,
@@ -127,8 +157,28 @@ public final class InvoiceTextParser {
         ));
     }
 
+    static BillingCycle detectBillingCycle(String subject, String body) {
+        if (ANNUAL_HINT.matcher(subject).find()
+                || normalizeForSearch(subject).contains("yillik")
+                || normalizeForSearch(subject).contains("annual")) {
+            return BillingCycle.ANNUAL;
+        }
+        if (EXPLICIT_MONTHLY_HINT.matcher(subject + "\n" + body).find()) {
+            return BillingCycle.MONTHLY;
+        }
+        for (String line : body.split("\r?\n")) {
+            if (PROMO_LINE_FILTER.matcher(line).find()) {
+                continue;
+            }
+            if (ANNUAL_HINT.matcher(line).find()) {
+                return BillingCycle.ANNUAL;
+            }
+        }
+        return BillingCycle.MONTHLY;
+    }
+
     /** @return [BigDecimal tutar, Currency birim] veya null */
-    static Object[] findAmount(String text) {
+    public static Object[] findAmount(String text) {
         Matcher m = AMOUNT_PREFIX.matcher(text);
         if (m.find()) {
             BigDecimal amt = normalizeAmount(m.group(2));
@@ -143,7 +193,7 @@ public final class InvoiceTextParser {
     }
 
     /** "1.649,00" → 1649.00 ; "1,649.00" → 1649.00 ; "229,99" → 229.99 */
-    static BigDecimal normalizeAmount(String raw) {
+    public static BigDecimal normalizeAmount(String raw) {
         String s = raw.trim();
         int lastComma = s.lastIndexOf(',');
         int lastDot = s.lastIndexOf('.');
@@ -163,7 +213,7 @@ public final class InvoiceTextParser {
         }
     }
 
-    static Currency mapCurrency(String token) {
+    public static Currency mapCurrency(String token) {
         return switch (token.toUpperCase(Locale.ROOT)) {
             case "$", "USD" -> Currency.USD;
             case "€", "EUR" -> Currency.EUR;

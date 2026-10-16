@@ -2,9 +2,14 @@ package com.subguard.service;
 
 import com.subguard.exception.BudgetExceededException;
 import com.subguard.exception.InvalidAmountException;
+import com.subguard.model.AnnualSubscription;
+import com.subguard.model.BillingCycle;
 import com.subguard.model.Category;
+import com.subguard.model.Currency;
 import com.subguard.model.FinancialRecord;
+import com.subguard.model.MonthlySubscription;
 import com.subguard.model.OneTimeExpense;
+import com.subguard.model.ServicePreset;
 import com.subguard.model.Subscription;
 import com.subguard.pattern.observer.BudgetObserver;
 import com.subguard.pattern.strategy.ExchangeRateProvider;
@@ -17,14 +22,36 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Çekirdek iş mantığını, çok biçimli bütçe hesaplamalarını, Stream API analizlerini
- * ve Observer bildirimlerini yöneten servis sınıfı.
+ * Çekirdek iş mantığını, çok biçimli bütçe hesaplamalarını, Stream API analizlerini,
+ * kur riski / hesap dağılımlarını, akıllı tasarruf önerilerini ve Observer bildirimlerini yöneten servis sınıfı.
  */
 public class BudgetAnalysisService {
     private final Repository<FinancialRecord, String> repository;
     private ExchangeRateProvider exchangeRateProvider;
     private BigDecimal monthlyBudgetLimitTRY;
     private final List<BudgetObserver> observers = new ArrayList<>();
+
+    /**
+     * Aylık abonelikten yıllık plana geçiş tasarruf önerisi modeli.
+     */
+    public record SavingsRecommendation(
+            MonthlySubscription subscription,
+            BigDecimal currentAnnualCostTRY,
+            BigDecimal discountedAnnualCostTRY,
+            BigDecimal estimatedAnnualSavingsTRY,
+            BigDecimal suggestedDiscountPercent
+    ) {
+    }
+
+    /**
+     * Aynı kategoride birden fazla aktif abonelik bulunduğunda üretilen çakışma uyarısı modeli.
+     */
+    public record CategoryOverlapWarning(
+            Category category,
+            List<Subscription> activeSubscriptions,
+            BigDecimal totalCategoryMonthlyCostTRY
+    ) {
+    }
 
     public BudgetAnalysisService(Repository<FinancialRecord, String> repository,
                                  ExchangeRateProvider exchangeRateProvider,
@@ -129,6 +156,31 @@ public class BudgetAnalysisService {
         }
     }
 
+    /**
+     * Uygulama açılışında katalogdaki güncel abonelik ücretlerini mevcut abonelik kayıtlarıyla senkronize eder.
+     *
+     * @return Fiyatı güncellenen abonelik adedi
+     */
+    public int syncSubscriptionCatalogPrices() {
+        int updatedCount = 0;
+        for (FinancialRecord record : repository.findAll()) {
+            if (record instanceof Subscription sub) {
+                ServicePreset preset = ServiceTemplateCatalog.findMatchingPreset(sub.getTitle());
+                if (preset != null && preset.getDefaultAmount() != null) {
+                    if (sub.getBaseAmount().compareTo(preset.getDefaultAmount()) != 0) {
+                        sub.setBaseAmount(preset.getDefaultAmount());
+                        repository.save(sub);
+                        updatedCount++;
+                    }
+                }
+            }
+        }
+        if (updatedCount > 0) {
+            notifyExchangeRatesUpdated();
+        }
+        return updatedCount;
+    }
+
     public Map<Category, BigDecimal> getCategoryBreakdownInTRY() {
         Map<Category, BigDecimal> breakdown = new EnumMap<>(Category.class);
         for (FinancialRecord record : repository.findAll()) {
@@ -138,6 +190,136 @@ public class BudgetAnalysisService {
             }
         }
         return breakdown;
+    }
+
+    /**
+     * Aylık harcamaların orijinal para birimine göre TL karşılığı dağılımını hesaplar (Kur Riski Analizi).
+     */
+    public Map<Currency, BigDecimal> getCurrencyExposureInTRY() {
+        Map<Currency, BigDecimal> exposure = new EnumMap<>(Currency.class);
+        for (FinancialRecord record : repository.findAll()) {
+            BigDecimal monthlyCost = record.calculateMonthlyCostInTRY(exchangeRateProvider);
+            if (monthlyCost.compareTo(BigDecimal.ZERO) > 0) {
+                exposure.merge(record.getCurrency(), monthlyCost, BigDecimal::add);
+            }
+        }
+        return exposure;
+    }
+
+    /**
+     * Toplam aylık gider içinde döviz (USD, EUR, GBP) cinsinden olan harcamaların yüzdesini döndürür.
+     */
+    public BigDecimal getForeignCurrencySharePercent() {
+        BigDecimal total = calculateTotalMonthlyCostInTRY();
+        if (total.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
+        }
+        Map<Currency, BigDecimal> exposure = getCurrencyExposureInTRY();
+        BigDecimal tryAmount = exposure.getOrDefault(Currency.TRY, BigDecimal.ZERO);
+        BigDecimal fxAmount = total.subtract(tryAmount).max(BigDecimal.ZERO);
+        return fxAmount.multiply(new BigDecimal("100")).divide(total, 1, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Bağlı e-posta hesabı veya satıcı bazında aylık TL maliyet dağılımını hesaplar.
+     */
+    public Map<String, BigDecimal> getAccountBreakdownInTRY() {
+        Map<String, BigDecimal> map = new LinkedHashMap<>();
+        for (FinancialRecord record : repository.findAll()) {
+            BigDecimal monthlyCost = record.calculateMonthlyCostInTRY(exchangeRateProvider);
+            if (monthlyCost.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            String account = "Genel";
+            if (record instanceof Subscription sub) {
+                account = (sub.getAssociatedEmail() == null || sub.getAssociatedEmail().isBlank())
+                        ? "Belirtilmedi" : sub.getAssociatedEmail();
+            } else if (record instanceof OneTimeExpense exp) {
+                account = (exp.getVendor() == null || exp.getVendor().isBlank())
+                        ? "Genel Satıcı" : exp.getVendor();
+            }
+            map.merge(account, monthlyCost, BigDecimal::add);
+        }
+        return map.entrySet().stream()
+                .sorted(Map.Entry.<String, BigDecimal>comparingByValue().reversed())
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (a, b) -> a,
+                        LinkedHashMap::new
+                ));
+    }
+
+    /**
+     * Aktif aylık abonelikleri analiz ederek yıllık plana (%17 / 2 ay ücretsiz standart indirimle)
+     * geçildiğinde elde edilecek yıllık TL tasarruf önerilerini döndürür.
+     */
+    public List<SavingsRecommendation> getAnnualSwitchRecommendations() {
+        BigDecimal suggestedDiscount = new BigDecimal("17");
+        BigDecimal discountMultiplier = new BigDecimal("0.83");
+        List<SavingsRecommendation> list = new ArrayList<>();
+
+        for (FinancialRecord record : repository.findAll()) {
+            if (record instanceof MonthlySubscription monthly && monthly.isActive()) {
+                BigDecimal monthlyTRY = monthly.calculateMonthlyCostInTRY(exchangeRateProvider);
+                BigDecimal currentAnnualTRY = monthlyTRY.multiply(new BigDecimal("12")).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal discountedAnnualTRY = currentAnnualTRY.multiply(discountMultiplier).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal savingsTRY = currentAnnualTRY.subtract(discountedAnnualTRY).setScale(2, RoundingMode.HALF_UP);
+                if (savingsTRY.compareTo(BigDecimal.ZERO) > 0) {
+                    list.add(new SavingsRecommendation(
+                            monthly, currentAnnualTRY, discountedAnnualTRY, savingsTRY, suggestedDiscount
+                    ));
+                }
+            }
+        }
+        list.sort(Comparator.comparing(SavingsRecommendation::estimatedAnnualSavingsTRY).reversed());
+        return list;
+    }
+
+    /**
+     * Aynı kategoride 2 veya daha fazla aktif abonelik varsa çakışma uyarılarını döndürür.
+     */
+    public List<CategoryOverlapWarning> getDuplicateCategoryWarnings() {
+        Map<Category, List<Subscription>> grouped = new EnumMap<>(Category.class);
+        for (FinancialRecord record : repository.findAll()) {
+            if (record instanceof Subscription sub && sub.isActive()) {
+                grouped.computeIfAbsent(sub.getCategory(), k -> new ArrayList<>()).add(sub);
+            }
+        }
+
+        List<CategoryOverlapWarning> warnings = new ArrayList<>();
+        for (Map.Entry<Category, List<Subscription>> entry : grouped.entrySet()) {
+            if (entry.getValue().size() >= 2) {
+                BigDecimal sum = entry.getValue().stream()
+                        .map(s -> s.calculateMonthlyCostInTRY(exchangeRateProvider))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .setScale(2, RoundingMode.HALF_UP);
+                warnings.add(new CategoryOverlapWarning(entry.getKey(), entry.getValue(), sum));
+            }
+        }
+        warnings.sort(Comparator.comparing(CategoryOverlapWarning::totalCategoryMonthlyCostTRY).reversed());
+        return warnings;
+    }
+
+    /**
+     * Bir aylık aboneliği ID'sini koruyarak indirimli yıllık aboneliğe dönüştürür.
+     */
+    public AnnualSubscription convertMonthlyToAnnualWithDiscount(MonthlySubscription monthly, BigDecimal discountPercent) {
+        BigDecimal annualBase = monthly.getBaseAmount().multiply(new BigDecimal("12")).setScale(2, RoundingMode.HALF_UP);
+        AnnualSubscription annual = new AnnualSubscription(
+                monthly.getId(),
+                monthly.getTitle(),
+                annualBase,
+                monthly.getCurrency(),
+                monthly.getCategory(),
+                monthly.getCreatedAt(),
+                monthly.getBillingStartDate(),
+                monthly.isActive(),
+                monthly.getAssociatedEmail(),
+                discountPercent
+        );
+        updateRecord(annual);
+        return annual;
     }
 
     public List<Subscription> getUpcomingSubscriptions(LocalDate referenceDate, int withinDays) {
@@ -163,9 +345,28 @@ public class BudgetAnalysisService {
     }
 
     public List<FinancialRecord> searchRecords(String keyword, Category categoryFilter) {
+        return searchRecords(keyword, categoryFilter, null);
+    }
+
+    public List<FinancialRecord> searchRecords(String keyword, Category categoryFilter, String statusFilter) {
         String query = (keyword == null) ? "" : keyword.trim().toLowerCase(Locale.ROOT);
         return repository.findAll().stream()
                 .filter(record -> categoryFilter == null || record.getCategory() == categoryFilter)
+                .filter(record -> {
+                    if (statusFilter == null || statusFilter.isBlank() || "TÜMÜ".equalsIgnoreCase(statusFilter)) {
+                        return true;
+                    }
+                    if ("AKTİF".equalsIgnoreCase(statusFilter)) {
+                        return (record instanceof Subscription sub) && sub.isActive();
+                    }
+                    if ("PASİF".equalsIgnoreCase(statusFilter)) {
+                        return (record instanceof Subscription sub) && !sub.isActive();
+                    }
+                    if ("TEK SEFERLİK".equalsIgnoreCase(statusFilter)) {
+                        return record instanceof OneTimeExpense;
+                    }
+                    return true;
+                })
                 .filter(record -> {
                     if (query.isEmpty()) {
                         return true;

@@ -1,5 +1,6 @@
 package com.subguard.ui;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.subguard.exception.InvalidAmountException;
 import com.subguard.model.*;
 import com.subguard.pattern.factory.FinancialRecordFactory;
@@ -13,8 +14,9 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 
 /**
- * Adım 2 & Adım 3: Hazır Servis Şablonu Kataloğu (20+ popüler servis) ile otomatik doldurma destekli
- * yeni abonelik/harcama ekleme ve düzenleme modal penceresi.
+ * Modern Abonelik / Harcama Ekleme ve Düzenleme Diyaloğu.
+ * 20+ hazır şablon kataloğu otomatik doldurma destekli, yuvarlatılmış modern form alanları.
+ * Düzenleme modunda ID kaybetmeden periyot türünü (Aylık / Yıllık / Tek Seferlik) değiştirebilir.
  */
 public class RecordFormDialog extends JDialog {
 
@@ -38,16 +40,19 @@ public class RecordFormDialog extends JDialog {
 
         setLayout(new BorderLayout(10, 10));
         JPanel contentPanel = new JPanel(new GridBagLayout());
-        contentPanel.setBorder(new EmptyBorder(16, 20, 12, 20));
+        contentPanel.setBorder(new EmptyBorder(18, 22, 14, 22));
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(6, 6, 6, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.anchor = GridBagConstraints.WEST;
 
+        // Modern FlatLaf input stilleri
+        applyInputStyles();
+
         txtDate.setText(LocalDate.now().toString());
         txtAnnualDiscount.setEnabled(false);
 
-        // Adım 3: Hazır Servis Şablonu Kataloğu Doldurma
+        // Hazır Servis Şablonu Kataloğu
         cmbPresetCatalog.addItem("-- Manuel Giriş veya Listeden Hazır Servis Seçin --");
         for (ServicePreset preset : ServiceTemplateCatalog.getAllPresets()) {
             cmbPresetCatalog.addItem(preset);
@@ -90,9 +95,14 @@ public class RecordFormDialog extends JDialog {
             populateFieldsForEdit(existingRecord);
         }
 
-        JPanel buttonBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
+        JPanel buttonBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 12));
+        buttonBar.setBorder(new EmptyBorder(0, 16, 8, 16));
+
         JButton btnCancel = new JButton("İptal");
-        JButton btnSave = new JButton(existingRecord == null ? "Kaydı Ekle" : "Değişiklikleri Kaydet");
+        btnCancel.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+
+        JButton btnSave = new JButton(existingRecord == null ? "+ Kaydı Ekle" : "Değişiklikleri Kaydet");
+        btnSave.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default");
         btnSave.setFont(btnSave.getFont().deriveFont(Font.BOLD));
 
         btnCancel.addActionListener(e -> dispose());
@@ -105,19 +115,33 @@ public class RecordFormDialog extends JDialog {
         add(buttonBar, BorderLayout.SOUTH);
 
         pack();
+        setResizable(false);
         setLocationRelativeTo(owner);
+    }
+
+    private void applyInputStyles() {
+        txtTitle.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        txtAmount.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        txtDate.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        txtEmailOrVendor.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        txtAnnualDiscount.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        cmbPresetCatalog.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        cmbCycle.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        cmbCurrency.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        cmbCategory.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
     }
 
     private void addFormRow(JPanel panel, GridBagConstraints gbc, int row, String labelText, JComponent component) {
         gbc.gridx = 0;
         gbc.gridy = row;
-        gbc.weightx = 0.35;
+        gbc.weightx = 0.0;
         JLabel label = new JLabel(labelText);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, 12.5f));
+        label.setFont(label.getFont().deriveFont(Font.BOLD, 12f));
+        label.setForeground(ThemePalette.textSecondary());
         panel.add(label, gbc);
 
         gbc.gridx = 1;
-        gbc.weightx = 0.65;
+        gbc.weightx = 1.0;
         panel.add(component, gbc);
     }
 
@@ -129,7 +153,6 @@ public class RecordFormDialog extends JDialog {
 
         if (record instanceof Subscription sub) {
             cmbCycle.setSelectedItem(sub.getBillingCycle());
-            cmbCycle.setEnabled(false);
             txtDate.setText(sub.getBillingStartDate().toString());
             txtEmailOrVendor.setText(sub.getAssociatedEmail());
             chkActive.setSelected(sub.isActive());
@@ -139,7 +162,6 @@ public class RecordFormDialog extends JDialog {
             }
         } else if (record instanceof OneTimeExpense expense) {
             cmbCycle.setSelectedItem(BillingCycle.ONE_TIME);
-            cmbCycle.setEnabled(false);
             txtDate.setText(expense.getPurchaseDate().toString());
             txtEmailOrVendor.setText(expense.getVendor());
             chkActive.setEnabled(false);
@@ -153,10 +175,12 @@ public class RecordFormDialog extends JDialog {
                 throw new IllegalArgumentException("Lütfen bir servis veya harcama adı girin.");
             }
 
-            String amountText = txtAmount.getText().trim().replace(",", ".");
             BigDecimal amount;
             try {
-                amount = new BigDecimal(amountText);
+                amount = new BigDecimal(txtAmount.getText().trim().replace(",", "."));
+                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new InvalidAmountException("Tutar sıfırdan büyük olmalıdır", amount);
+                }
             } catch (NumberFormatException ex) {
                 throw new IllegalArgumentException("Lütfen geçerli bir sayısal tutar girin (Örn: 229.99).");
             }
@@ -170,30 +194,34 @@ public class RecordFormDialog extends JDialog {
 
             Currency currency = (Currency) cmbCurrency.getSelectedItem();
             Category category = (Category) cmbCategory.getSelectedItem();
+            BillingCycle cycle = (BillingCycle) cmbCycle.getSelectedItem();
             String emailOrVendor = txtEmailOrVendor.getText().trim();
 
-            if (editingRecord != null) {
-                editingRecord.setTitle(title);
-                editingRecord.setBaseAmount(amount);
-                editingRecord.setCurrency(currency);
-                editingRecord.setCategory(category);
-                if (editingRecord instanceof Subscription sub) {
-                    sub.setBillingStartDate(parsedDate);
-                    sub.setAssociatedEmail(emailOrVendor);
-                    sub.setActive(chkActive.isSelected());
-                    if (sub instanceof AnnualSubscription annual) {
-                        BigDecimal discount = new BigDecimal(txtAnnualDiscount.getText().trim().replace(",", "."));
-                        annual.setDiscountPercent(discount);
+            BigDecimal discount = BigDecimal.ZERO;
+            if (cycle == BillingCycle.ANNUAL) {
+                String rawDiscount = txtAnnualDiscount.getText().trim().replace(",", ".");
+                if (!rawDiscount.isEmpty()) {
+                    try {
+                        discount = new BigDecimal(rawDiscount);
+                    } catch (NumberFormatException ex) {
+                        throw new IllegalArgumentException("Lütfen geçerli bir yıllık indirim yüzdesi girin (0-100).");
                     }
-                } else if (editingRecord instanceof OneTimeExpense exp) {
-                    exp.setPurchaseDate(parsedDate);
-                    exp.setVendor(emailOrVendor);
                 }
-                this.resultRecord = editingRecord;
+            }
+
+            if (editingRecord != null) {
+                String id = editingRecord.getId();
+                LocalDate createdAt = editingRecord.getCreatedAt();
+                this.resultRecord = switch (cycle) {
+                    case MONTHLY -> new MonthlySubscription(
+                            id, title, amount, currency, category, createdAt, parsedDate, chkActive.isSelected(), emailOrVendor);
+                    case ANNUAL -> new AnnualSubscription(
+                            id, title, amount, currency, category, createdAt, parsedDate, chkActive.isSelected(), emailOrVendor, discount);
+                    case ONE_TIME -> new OneTimeExpense(
+                            id, title, amount, currency, category, createdAt, parsedDate, emailOrVendor);
+                };
             } else {
-                BillingCycle cycle = (BillingCycle) cmbCycle.getSelectedItem();
                 if (cycle == BillingCycle.ANNUAL) {
-                    BigDecimal discount = new BigDecimal(txtAnnualDiscount.getText().trim().replace(",", "."));
                     AnnualSubscription annual = FinancialRecordFactory.createDiscountedAnnualSubscription(
                             title, amount, currency, category, parsedDate, emailOrVendor, discount
                     );
@@ -211,16 +239,14 @@ public class RecordFormDialog extends JDialog {
                     );
                 }
             }
-
             dispose();
-        } catch (InvalidAmountException | IllegalArgumentException ex) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    ex.getMessage(),
-                    "Doğrulama Hatası",
-                    JOptionPane.ERROR_MESSAGE
-            );
+        } catch (IllegalArgumentException | InvalidAmountException ex) {
+            showError(ex.getMessage());
         }
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(this, message, "Doğrulama Hatası", JOptionPane.ERROR_MESSAGE);
     }
 
     public FinancialRecord getResultRecord() {

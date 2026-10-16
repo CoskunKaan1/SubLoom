@@ -58,4 +58,22 @@ public final class ServiceTemplateCatalog {
     public static List<ServicePreset> getAllPresets() {
         return Collections.unmodifiableList(PRESETS);
     }
+
+    /**
+     * Verilen kayıt başlığına göre katalogdaki en uygun şablonu bulur.
+     */
+    public static ServicePreset findMatchingPreset(String title) {
+        if (title == null || title.isBlank()) {
+            return null;
+        }
+        String normalized = title.trim().toLowerCase(java.util.Locale.ROOT);
+        for (ServicePreset preset : PRESETS) {
+            String fullTitle = preset.getFullTitle().toLowerCase(java.util.Locale.ROOT);
+            String serviceName = preset.getServiceName().toLowerCase(java.util.Locale.ROOT);
+            if (normalized.equals(fullTitle) || normalized.startsWith(serviceName)) {
+                return preset;
+            }
+        }
+        return null;
+    }
 }

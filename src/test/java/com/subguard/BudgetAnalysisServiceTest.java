@@ -1,8 +1,5 @@
 package com.subguard;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import com.subguard.exception.BudgetExceededException;
 import com.subguard.exception.InvalidAmountException;
 import com.subguard.model.*;
@@ -10,16 +7,22 @@ import com.subguard.pattern.factory.FinancialRecordFactory;
 import com.subguard.pattern.strategy.FixedExchangeRateProvider;
 import com.subguard.repository.InMemoryFinancialRepository;
 import com.subguard.service.BudgetAnalysisService;
+import com.subguard.service.ReportExportService;
 import com.subguard.service.ServiceTemplateCatalog;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Adım 1 - Adım 4 Çekirdek OOP, Hazır Katalog ve İş Mantığı JUnit 5 Birim Testleri.
+ * Çekirdek OOP, Hazır Katalog, Kur Riski, Tasarruf Danışmanı ve Yedekten Geri Yükleme JUnit 5 Birim Testleri.
  */
 class BudgetAnalysisServiceTest {
 
@@ -93,5 +96,55 @@ class BudgetAnalysisServiceTest {
                 () -> service.verifyBudgetCompliance()
         );
         assertEquals(new BigDecimal("400.00"), exception.getExceededAmount());
+    }
+
+    @Test
+    @DisplayName("Akıllı Tasarruf Danışmanı yıllık geçiş tasarrufunu ve kategori çakışmasını doğru hesaplamalı")
+    void shouldCalculateSavingsRecommendationsAndCategoryOverlaps() {
+        MonthlySubscription s1 = (MonthlySubscription) FinancialRecordFactory.createSubscription(
+                BillingCycle.MONTHLY, "Netflix", new BigDecimal("200.00"),
+                Currency.TRY, Category.STREAMING, LocalDate.now(), "a@b.com");
+        MonthlySubscription s2 = (MonthlySubscription) FinancialRecordFactory.createSubscription(
+                BillingCycle.MONTHLY, "Disney+", new BigDecimal("150.00"),
+                Currency.TRY, Category.STREAMING, LocalDate.now(), "a@b.com");
+
+        service.addRecord(s1);
+        service.addRecord(s2);
+
+        assertEquals(2, service.getAnnualSwitchRecommendations().size());
+        assertEquals(1, service.getDuplicateCategoryWarnings().size());
+        assertEquals(Category.STREAMING, service.getDuplicateCategoryWarnings().get(0).category());
+
+        AnnualSubscription converted = service.convertMonthlyToAnnualWithDiscount(s1, new BigDecimal("17"));
+        assertEquals(s1.getId(), converted.getId());
+        assertEquals(BillingCycle.ANNUAL, converted.getBillingCycle());
+    }
+
+    @Test
+    @DisplayName("CSV ve JSON yedek dışa/içe aktarma (Backup & Restore) kayıtları kayıpsız geri yüklemeli")
+    void shouldExportAndImportBackupLosslessly(@TempDir Path tmp) {
+        Subscription monthly = FinancialRecordFactory.createSubscription(
+                BillingCycle.MONTHLY, "Spotify", new BigDecimal("59.99"),
+                Currency.TRY, Category.STREAMING, LocalDate.of(2026, 10, 1), "test@gmail.com");
+        AnnualSubscription annual = FinancialRecordFactory.createDiscountedAnnualSubscription(
+                "JetBrains", new BigDecimal("149.00"),
+                Currency.USD, Category.SOFTWARE, LocalDate.of(2026, 9, 15), "dev@uni.edu.tr", new BigDecimal("20"));
+
+        List<FinancialRecord> originals = List.of(monthly, annual);
+        ReportExportService exportService = new ReportExportService();
+
+        Path csvPath = tmp.resolve("backup.csv");
+        Path jsonPath = tmp.resolve("backup.json");
+
+        exportService.exportToCsv(originals, rateProvider, csvPath);
+        exportService.exportToJson(originals, rateProvider, jsonPath);
+
+        List<FinancialRecord> fromCsv = exportService.importFromCsv(csvPath);
+        List<FinancialRecord> fromJson = exportService.importFromJson(jsonPath);
+
+        assertEquals(2, fromCsv.size());
+        assertEquals(2, fromJson.size());
+        assertEquals("Spotify", fromCsv.get(0).getTitle());
+        assertEquals("JetBrains", fromJson.get(1).getTitle());
     }
 }

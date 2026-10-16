@@ -23,6 +23,7 @@ Thumbs.db
 *.sqlite3
 *.tsv
 *.csv
+!src/main/resources/**/*.csv
 
 ### GÜVENLİK: Google OAuth & Kimlik Bilgileri (ASLA COMMIT EDİLMEMELİ) ###
 client_secret*.json
@@ -30,4 +31,3 @@ credentials*.json
 google_tokens/
 *.p12
 *.pem
-

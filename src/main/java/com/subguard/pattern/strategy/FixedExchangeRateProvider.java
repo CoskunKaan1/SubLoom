@@ -2,6 +2,7 @@ package com.subguard.pattern.strategy;
 
 import com.subguard.exception.InvalidAmountException;
 import com.subguard.model.Currency;
+import com.subguard.pattern.singleton.AppConfigManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -17,9 +18,10 @@ public class FixedExchangeRateProvider implements ExchangeRateProvider {
 
     public FixedExchangeRateProvider() {
         ratesToTRY.put(Currency.TRY, BigDecimal.ONE);
-        ratesToTRY.put(Currency.USD, new BigDecimal("34.50"));
-        ratesToTRY.put(Currency.EUR, new BigDecimal("37.40"));
-        ratesToTRY.put(Currency.GBP, new BigDecimal("44.80"));
+        AppConfigManager config = AppConfigManager.getInstance();
+        ratesToTRY.put(Currency.USD, config.getSavedExchangeRate("USD", new BigDecimal("34.50")));
+        ratesToTRY.put(Currency.EUR, config.getSavedExchangeRate("EUR", new BigDecimal("37.40")));
+        ratesToTRY.put(Currency.GBP, config.getSavedExchangeRate("GBP", new BigDecimal("44.80")));
     }
 
     public void updateRate(Currency currency, BigDecimal newRate) {
@@ -28,6 +30,9 @@ public class FixedExchangeRateProvider implements ExchangeRateProvider {
             throw new InvalidAmountException("Döviz kuru sıfır veya negatif olamaz", newRate);
         }
         ratesToTRY.put(currency, newRate);
+        if (currency != Currency.TRY) {
+            AppConfigManager.getInstance().setSavedExchangeRate(currency.name(), newRate);
+        }
     }
 
     @Override

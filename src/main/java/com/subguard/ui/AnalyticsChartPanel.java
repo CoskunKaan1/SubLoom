@@ -1,7 +1,9 @@
 package com.subguard.ui;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import com.subguard.exception.BudgetExceededException;
 import com.subguard.model.Category;
+import com.subguard.model.Currency;
 import com.subguard.model.FinancialRecord;
 import com.subguard.pattern.observer.BudgetObserver;
 import com.subguard.service.BudgetAnalysisService;
@@ -13,47 +15,81 @@ import java.awt.geom.Arc2D;
 import java.awt.geom.RoundRectangle2D;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Adım 4: Graphics2D ile özel çizimli (Custom Painting) Kategori Harcama Pasta/Donut Grafiği
- * ve En Yüksek Maliyetli Kayıtlar Yatay Sütun Grafiği paneli.
- * BudgetObserver arayüzünü uygulayarak veri değiştiğinde grafikleri anlık yeniden çizer.
+ * Gelişmiş 4'lü Görsel Analitik Paneli (2x2 Grid):
+ * 1. Kategori Bazlı Harcama Dağılımı (Donut)
+ * 2. En Yüksek Maliyetli 6 Harcama (Yatay Sütun)
+ * 3. Döviz & Kur Riski Dağılımı (TRY vs USD/EUR/GBP + +%10 Kur Artışı Simülasyonu)
+ * 4. E-Posta / Hesap Bazlı Maliyet Dağılımı
  */
 public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
 
     private final BudgetAnalysisService budgetService;
     private final PieChartCanvas pieCanvas = new PieChartCanvas();
     private final BarChartCanvas barCanvas = new BarChartCanvas();
+    private final CurrencyExposureCanvas fxCanvas = new CurrencyExposureCanvas();
+    private final AccountBreakdownCanvas accountCanvas = new AccountBreakdownCanvas();
+    private final List<Runnable> themeUpdaters = new ArrayList<>();
 
     public AnalyticsChartPanel(BudgetAnalysisService budgetService) {
         this.budgetService = budgetService;
-        setLayout(new GridLayout(1, 2, 16, 0));
-        setBorder(new EmptyBorder(12, 16, 16, 16));
+        setLayout(new GridLayout(2, 2, 14, 14));
+        setBorder(new EmptyBorder(4, 0, 4, 0));
+        setOpaque(false);
 
-        add(createChartCard("KATEGORİ BAZLI AYLIK HARCAMA DAĞILIMI (DONUT GRAFİK)", pieCanvas));
-        add(createChartCard("AYLIK TL MALİYETİ EN YÜKSEK İLK 6 KAYIT (SÜTUN GRAFİK)", barCanvas));
+        add(createChartCard("KATEGORİ BAZLI DAĞILIM", "Aylık TL cinsinden kategori payları", pieCanvas));
+        add(createChartCard("EN YÜKSEK 6 HARCAMA", "Bütçe yükü en yüksek abonelik ve giderler", barCanvas));
+        add(createChartCard("DÖVİZ & KUR RİSKİ MARUZİYETİ", "Para birimi dağılımı ve +%10 kur artışı duyarlılığı", fxCanvas));
+        add(createChartCard("HESAP / E-POSTA BAZLI DAĞILIM", "Hangi e-posta hesabı veya kartta ne kadar harcanıyor?", accountCanvas));
+
+        applyThemeStyles();
     }
 
-    private JPanel createChartCard(String title, JComponent canvas) {
+    private JPanel createChartCard(String title, String subtitle, JComponent canvas) {
         JPanel card = new JPanel(new BorderLayout(0, 8));
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(128, 128, 128, 60), 1),
-                new EmptyBorder(12, 14, 12, 14)
-        ));
+
+        JPanel header = new JPanel(new GridLayout(2, 1, 0, 2));
+        header.setOpaque(false);
+
         JLabel lblTitle = new JLabel(title);
         lblTitle.setFont(lblTitle.getFont().deriveFont(Font.BOLD, 12.5f));
-        card.add(lblTitle, BorderLayout.NORTH);
+
+        JLabel lblSub = new JLabel(subtitle);
+        lblSub.setFont(lblSub.getFont().deriveFont(Font.PLAIN, 11f));
+
+        header.add(lblTitle);
+        header.add(lblSub);
+
+        card.add(header, BorderLayout.NORTH);
         card.add(canvas, BorderLayout.CENTER);
+
+        themeUpdaters.add(() -> {
+            ThemePalette.styleCard(card, 16, 14, 18, 14, 18);
+            lblTitle.setForeground(ThemePalette.textPrimary());
+            lblSub.setForeground(ThemePalette.textMuted());
+        });
+
         return card;
+    }
+
+    public final void applyThemeStyles() {
+        for (Runnable r : themeUpdaters) {
+            r.run();
+        }
+        refreshCharts();
     }
 
     public void refreshCharts() {
         pieCanvas.repaint();
         barCanvas.repaint();
+        fxCanvas.repaint();
+        accountCanvas.repaint();
     }
 
     @Override
@@ -87,9 +123,13 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
     }
 
     /**
-     * Kategori bazlı Donut/Pasta grafiği çizen iç sınıf.
+     * 1. Kategori bazlı Donut grafik tuvali.
      */
     private class PieChartCanvas extends JPanel {
+        PieChartCanvas() {
+            setOpaque(false);
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -104,68 +144,65 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
             int h = getHeight();
 
             if (total.compareTo(BigDecimal.ZERO) <= 0 || breakdown.isEmpty()) {
-                g2.setFont(getFont().deriveFont(Font.ITALIC, 13f));
-                g2.drawString("Görselleştirilecek aktif harcama kaydı bulunmuyor.", 30, h / 2);
+                drawEmptyState(g2, h, "Görselleştirilecek aktif harcama bulunmuyor.");
                 g2.dispose();
                 return;
             }
 
-            int diameter = Math.min(w / 2 - 20, h - 40);
-            diameter = Math.max(diameter, 120);
-            int pieX = 20;
+            int diameter = Math.min(w / 2 - 20, h - 20);
+            diameter = Math.max(diameter, 100);
+            int pieX = 12;
             int pieY = (h - diameter) / 2;
 
             double startAngle = 90.0;
             for (Map.Entry<Category, BigDecimal> entry : breakdown.entrySet()) {
                 double ratio = entry.getValue().doubleValue() / total.doubleValue();
                 double arcAngle = ratio * 360.0;
-
-                g2.setColor(entry.getKey().getChartColor());
+                g2.setColor(ThemePalette.categoryColor(entry.getKey()));
                 g2.fill(new Arc2D.Double(pieX, pieY, diameter, diameter, startAngle, -arcAngle, Arc2D.PIE));
                 startAngle -= arcAngle;
             }
 
-            // Donut iç boşluğu
-            int innerDiameter = (int) (diameter * 0.54);
+            int innerDiameter = (int) (diameter * 0.60);
             int innerX = pieX + (diameter - innerDiameter) / 2;
             int innerY = pieY + (diameter - innerDiameter) / 2;
-            g2.setColor(getBackground());
+
+            g2.setColor(ThemePalette.bgCard());
             g2.fillOval(innerX, innerY, innerDiameter, innerDiameter);
 
-            // Merkezde toplam tutar yazısı
-            g2.setColor(getForeground());
+            g2.setColor(ThemePalette.textPrimary());
             g2.setFont(getFont().deriveFont(Font.BOLD, 13f));
             String centerText = String.format("%.0f ₺", total);
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(centerText, pieX + (diameter - fm.stringWidth(centerText)) / 2, pieY + diameter / 2 + 5);
 
-            // Sağ tarafta Lejant (Renk kutuları, kategori adı, tutar ve yüzde)
-            int legendX = pieX + diameter + 24;
-            int legendY = Math.max(30, pieY + 10);
-            g2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
+            int legendX = pieX + diameter + 18;
+            int legendY = Math.max(20, pieY + 12);
+            g2.setFont(getFont().deriveFont(Font.PLAIN, 11.5f));
 
             for (Map.Entry<Category, BigDecimal> entry : breakdown.entrySet()) {
                 BigDecimal pct = entry.getValue().multiply(new BigDecimal("100"))
                         .divide(total, 1, RoundingMode.HALF_UP);
-
-                g2.setColor(entry.getKey().getChartColor());
-                g2.fillRoundRect(legendX, legendY - 11, 13, 13, 4, 4);
-
-                g2.setColor(getForeground());
+                g2.setColor(ThemePalette.categoryColor(entry.getKey()));
+                g2.fillRoundRect(legendX, legendY - 10, 10, 10, 4, 4);
+                g2.setColor(ThemePalette.textSecondary());
                 String label = String.format("%s: %.2f ₺ (%%%s)",
                         entry.getKey().getDisplayName(), entry.getValue(), pct.toPlainString());
-                g2.drawString(label, legendX + 20, legendY);
-                legendY += 26;
+                g2.drawString(label, legendX + 16, legendY);
+                legendY += 22;
             }
-
             g2.dispose();
         }
     }
 
     /**
-     * En yüksek maliyetli ilk 6 kaydı yatay bar grafiği olarak çizen iç sınıf.
+     * 2. En yüksek maliyetli 6 kaydı çizen yatay bar grafiği.
      */
     private class BarChartCanvas extends JPanel {
+        BarChartCanvas() {
+            setOpaque(false);
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -184,48 +221,211 @@ public class AnalyticsChartPanel extends JPanel implements BudgetObserver {
             int h = getHeight();
 
             if (sorted.isEmpty()) {
-                g2.drawString("Kayıt yok.", 30, h / 2);
+                drawEmptyState(g2, h, "Kayıt bulunamadı.");
                 g2.dispose();
                 return;
             }
 
             BigDecimal maxCost = sorted.get(0).calculateMonthlyCostInTRY(budgetService.getExchangeRateProvider());
-            if (maxCost.compareTo(BigDecimal.ZERO) <= 0) {
-                maxCost = BigDecimal.ONE;
-            }
+            if (maxCost.compareTo(BigDecimal.ZERO) <= 0) maxCost = BigDecimal.ONE;
 
-            int startY = 24;
-            int rowHeight = Math.min(44, Math.max(30, (h - 30) / Math.max(1, sorted.size())));
-            int labelWidth = 155;
-            int maxBarWidth = Math.max(80, w - labelWidth - 115);
+            int startY = 10;
+            int rowHeight = Math.min(34, Math.max(24, (h - 14) / Math.max(1, sorted.size())));
+            int labelWidth = 140;
+            int maxBarWidth = Math.max(60, w - labelWidth - 105);
 
-            g2.setFont(getFont().deriveFont(Font.PLAIN, 12f));
-
+            int rank = 1;
             for (FinancialRecord rec : sorted) {
                 BigDecimal cost = rec.calculateMonthlyCostInTRY(budgetService.getExchangeRateProvider());
                 double ratio = cost.doubleValue() / maxCost.doubleValue();
-                int barWidth = Math.max(6, (int) (ratio * maxBarWidth));
+                int barWidth = Math.max(8, (int) (ratio * maxBarWidth));
 
-                // Başlık
-                g2.setColor(getForeground());
-                String title = rec.getTitle();
-                if (title.length() > 20) {
-                    title = title.substring(0, 18) + "..";
-                }
-                g2.drawString(title, 10, startY + 15);
+                g2.setFont(getFont().deriveFont(Font.PLAIN, 11.5f));
+                g2.setColor(ThemePalette.textSecondary());
 
-                // Çubuk
-                g2.setColor(rec.getCategory().getChartColor());
-                g2.fill(new RoundRectangle2D.Double(labelWidth, startY, barWidth, 20, 8, 8));
+                String title = rank + ". " + rec.getTitle();
+                if (title.length() > 19) title = title.substring(0, 17) + "..";
+                g2.drawString(title, 6, startY + 13);
 
-                // Tutar etiketi
-                g2.setColor(getForeground());
-                g2.drawString(String.format("%.2f ₺", cost), labelWidth + barWidth + 8, startY + 15);
+                g2.setColor(ThemePalette.categoryColor(rec.getCategory()));
+                g2.fill(new RoundRectangle2D.Double(labelWidth, startY, barWidth, 16, 8, 8));
+
+                g2.setColor(ThemePalette.textPrimary());
+                g2.setFont(getFont().deriveFont(Font.BOLD, 11f));
+                g2.drawString(String.format("%.2f ₺", cost), labelWidth + barWidth + 8, startY + 13);
 
                 startY += rowHeight;
+                rank++;
             }
+            g2.dispose();
+        }
+    }
+
+    /**
+     * 3. Döviz ve Kur Riski Dağılımı Tuvali (TRY vs USD/EUR/GBP + +%10 Kur Artışı Simülasyonu).
+     */
+    private class CurrencyExposureCanvas extends JPanel {
+        CurrencyExposureCanvas() {
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            Map<Currency, BigDecimal> exposure = budgetService.getCurrencyExposureInTRY();
+            BigDecimal total = budgetService.calculateTotalMonthlyCostInTRY();
+            int w = getWidth();
+            int h = getHeight();
+
+            if (total.compareTo(BigDecimal.ZERO) <= 0 || exposure.isEmpty()) {
+                drawEmptyState(g2, h, "Kur analizi için aktif harcama bulunmuyor.");
+                g2.dispose();
+                return;
+            }
+
+            // Üstte Yığılmış (Stacked) Yatay Kur Riski Çubuğu
+            int barX = 12;
+            int barY = 16;
+            int barW = w - 24;
+            int barH = 22;
+
+            int currentX = barX;
+            for (Currency cur : Currency.values()) {
+                BigDecimal val = exposure.getOrDefault(cur, BigDecimal.ZERO);
+                if (val.compareTo(BigDecimal.ZERO) <= 0) continue;
+                int segW = (int) Math.round((val.doubleValue() / total.doubleValue()) * barW);
+                segW = Math.max(6, segW);
+                if (currentX + segW > barX + barW) {
+                    segW = (barX + barW) - currentX;
+                }
+                g2.setColor(getCurrencyColor(cur));
+                g2.fillRoundRect(currentX, barY, Math.max(0, segW), barH, 8, 8);
+                currentX += segW;
+            }
+
+            // Para birimi kırılım listesi
+            int rowY = barY + barH + 26;
+            g2.setFont(getFont().deriveFont(Font.PLAIN, 11.5f));
+            BigDecimal fxTotal = BigDecimal.ZERO;
+
+            for (Currency cur : Currency.values()) {
+                BigDecimal val = exposure.getOrDefault(cur, BigDecimal.ZERO);
+                if (val.compareTo(BigDecimal.ZERO) <= 0) continue;
+                if (cur != Currency.TRY) {
+                    fxTotal = fxTotal.add(val);
+                }
+                BigDecimal pct = val.multiply(new BigDecimal("100")).divide(total, 1, RoundingMode.HALF_UP);
+                g2.setColor(getCurrencyColor(cur));
+                g2.fillRoundRect(barX, rowY - 10, 10, 10, 4, 4);
+                g2.setColor(ThemePalette.textSecondary());
+                g2.drawString(String.format("%s (%s): %.2f ₺  •  %%%s",
+                        cur.name(), cur.getSymbol(), val, pct.toPlainString()), barX + 16, rowY);
+                rowY += 22;
+            }
+
+            // Alt Kutu: Kur Duyarlılık Simülasyonu (+%10 döviz artışı etkisi)
+            BigDecimal tenPercentShock = fxTotal.multiply(new BigDecimal("0.10")).setScale(2, RoundingMode.HALF_UP);
+            int boxY = Math.min(rowY + 4, h - 34);
+            Color warn = ThemePalette.warning();
+            g2.setColor(new Color(warn.getRed(), warn.getGreen(), warn.getBlue(), ThemePalette.isDark() ? 32 : 24));
+            g2.fillRoundRect(barX, boxY, barW, 28, 10, 10);
+            g2.setColor(warn);
+            g2.setFont(getFont().deriveFont(Font.BOLD, 11.5f));
+            g2.drawString(String.format("⚡ Kur Duyarlılığı: Döviz kurları %%10 artarsa aylık yükünüz +%.2f ₺ artar.", tenPercentShock),
+                    barX + 10, boxY + 18);
 
             g2.dispose();
         }
+
+        private Color getCurrencyColor(Currency c) {
+            return switch (c) {
+                case TRY -> ThemePalette.success();
+                case USD -> ThemePalette.info();
+                case EUR -> ThemePalette.purple();
+                case GBP -> ThemePalette.warning();
+            };
+        }
+    }
+
+    /**
+     * 4. E-Posta / Hesap Bazlı Maliyet Dağılımı Tuvali.
+     */
+    private class AccountBreakdownCanvas extends JPanel {
+        AccountBreakdownCanvas() {
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            Map<String, BigDecimal> accounts = budgetService.getAccountBreakdownInTRY();
+            BigDecimal total = budgetService.calculateTotalMonthlyCostInTRY();
+            int w = getWidth();
+            int h = getHeight();
+
+            if (accounts.isEmpty() || total.compareTo(BigDecimal.ZERO) <= 0) {
+                drawEmptyState(g2, h, "Hesap kırılımı için veri yok.");
+                g2.dispose();
+                return;
+            }
+
+            Color[] accountPalette = {
+                    ThemePalette.primary(),
+                    ThemePalette.info(),
+                    ThemePalette.success(),
+                    ThemePalette.purple(),
+                    ThemePalette.warning(),
+                    ThemePalette.danger()
+            };
+
+            BigDecimal maxVal = accounts.values().iterator().next();
+            if (maxVal.compareTo(BigDecimal.ZERO) <= 0) maxVal = BigDecimal.ONE;
+
+            int startY = 12;
+            int rowHeight = Math.min(34, Math.max(24, (h - 16) / Math.max(1, Math.min(5, accounts.size()))));
+            int labelWidth = 175;
+            int maxBarWidth = Math.max(60, w - labelWidth - 110);
+
+            int idx = 0;
+            for (Map.Entry<String, BigDecimal> entry : accounts.entrySet()) {
+                if (idx >= 5) break;
+                String acc = entry.getKey();
+                if (acc.length() > 24) acc = acc.substring(0, 22) + "..";
+                BigDecimal val = entry.getValue();
+                double ratio = val.doubleValue() / maxVal.doubleValue();
+                int barW = Math.max(8, (int) (ratio * maxBarWidth));
+
+                Color color = accountPalette[idx % accountPalette.length];
+                g2.setFont(getFont().deriveFont(Font.PLAIN, 11.5f));
+                g2.setColor(ThemePalette.textSecondary());
+                g2.drawString("📧 " + acc, 6, startY + 13);
+
+                g2.setColor(color);
+                g2.fill(new RoundRectangle2D.Double(labelWidth, startY, barW, 16, 8, 8));
+
+                BigDecimal pct = val.multiply(new BigDecimal("100")).divide(total, 0, RoundingMode.HALF_UP);
+                g2.setColor(ThemePalette.textPrimary());
+                g2.setFont(getFont().deriveFont(Font.BOLD, 11f));
+                g2.drawString(String.format("%.2f ₺ (%%%s)", val, pct.toPlainString()), labelWidth + barW + 8, startY + 13);
+
+                startY += rowHeight;
+                idx++;
+            }
+            g2.dispose();
+        }
+    }
+
+    private void drawEmptyState(Graphics2D g2, int h, String text) {
+        g2.setFont(getFont().deriveFont(Font.ITALIC, 12.5f));
+        g2.setColor(ThemePalette.textMuted());
+        g2.drawString(text, 16, h / 2);
     }
 }
