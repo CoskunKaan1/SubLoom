@@ -1,6 +1,5 @@
 package com.subguard.ui;
 
-import com.formdev.flatlaf.FlatClientProperties;
 import com.subguard.exception.BudgetExceededException;
 import com.subguard.model.FinancialRecord;
 import com.subguard.model.Subscription;
@@ -9,211 +8,164 @@ import com.subguard.service.BudgetAnalysisService;
 import com.subguard.service.BudgetAnalysisService.CategoryOverlapWarning;
 import com.subguard.service.BudgetAnalysisService.SavingsRecommendation;
 import com.subguard.util.I18n;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.*;
+import javafx.stage.Stage;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /**
  * Yaklaşan Ödemeler Takvimi (30 Günlük Zaman Çizelgesi) ve
- * Akıllı Tasarruf & Yıllık Plana Geçiş Danışmanı Sayfası.
+ * Akıllı Tasarruf & Yıllık Plana Geçiş Danışmanı Sayfası (JavaFX).
  */
-public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserver {
+public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver {
 
     private final BudgetAnalysisService budgetService;
     private final Runnable onDataModifiedCallback;
-    private final List<Runnable> themeUpdaters = new ArrayList<>();
 
-    private final JPanel upcomingListContainer = new JPanel();
-    private final JPanel advisorListContainer = new JPanel();
-    private final JLabel lblTotalSavingsBanner = new JLabel("Potansiyel Yıllık Tasarruf: 0.00 ₺");
+    private final VBox upcomingListContainer = new VBox(8);
+    private final VBox advisorListContainer = new VBox(8);
+    private final Label lblTotalSavingsBanner = new Label();
 
     public SmartAdvisorAndCalendarPanel(BudgetAnalysisService budgetService, Runnable onDataModifiedCallback) {
+        super(16);
         this.budgetService = budgetService;
         this.onDataModifiedCallback = onDataModifiedCallback;
 
-        setLayout(new GridLayout(1, 2, 16, 0));
-        setBorder(new EmptyBorder(4, 0, 4, 0));
-        setOpaque(false);
+        setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        add(createUpcomingCalendarCard());
-        add(createSmartAdvisorCard());
+        VBox leftCard = createUpcomingCalendarCard();
+        VBox rightCard = createSmartAdvisorCard();
+        HBox.setHgrow(leftCard, Priority.ALWAYS);
+        HBox.setHgrow(rightCard, Priority.ALWAYS);
 
-        applyThemeStyles();
+        getChildren().addAll(leftCard, rightCard);
+        refreshContent();
     }
 
-    private JPanel createUpcomingCalendarCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 12));
+    private VBox createUpcomingCalendarCard() {
+        VBox card = new VBox(12);
+        card.getStyleClass().add("surface-card");
+        card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        JPanel header = new JPanel(new BorderLayout());
-        header.setOpaque(false);
-        JLabel title = new JLabel(I18n.trEn("YAKLAŞAN ÖDEMELER TAKVİMİ (30 GÜN)", "UPCOMING BILLING CALENDAR (30 DAYS)"));
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
-        JLabel sub = new JLabel(I18n.trEn("Önümüzdeki 30 gün içindeki tahsilat tarihleri ve aciliyet durumu", "Billing dates and urgency status within next 30 days"));
-        sub.setFont(sub.getFont().deriveFont(Font.PLAIN, 11.5f));
+        VBox header = new VBox(3);
+        Label title = new Label(I18n.trEn("YAKLAŞAN ÖDEMELER TAKVİMİ (30 GÜN)", "UPCOMING BILLING CALENDAR (30 DAYS)"));
+        title.getStyleClass().add("section-title");
+        Label sub = new Label(I18n.trEn("Önümüzdeki 30 gün içindeki tahsilat tarihleri ve iptal hatırlatıcıları",
+                "Billing dates and cancellation reminders within the next 30 days"));
+        sub.getStyleClass().add("page-subtitle");
+        header.getChildren().addAll(title, sub);
 
-        JPanel titleStack = new JPanel(new GridLayout(2, 1, 0, 2));
-        titleStack.setOpaque(false);
-        titleStack.add(title);
-        titleStack.add(sub);
-        header.add(titleStack, BorderLayout.WEST);
+        ScrollPane scroll = new ScrollPane(upcomingListContainer);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
-        upcomingListContainer.setLayout(new BoxLayout(upcomingListContainer, BoxLayout.Y_AXIS));
-        upcomingListContainer.setOpaque(false);
-
-        JScrollPane scroll = new JScrollPane(upcomingListContainer);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.getVerticalScrollBar().setUnitIncrement(14);
-
-        card.add(header, BorderLayout.NORTH);
-        card.add(scroll, BorderLayout.CENTER);
-
-        themeUpdaters.add(() -> {
-            ThemePalette.styleCard(card, 16, 16, 18, 16, 18);
-            title.setText(I18n.trEn("YAKLAŞAN ÖDEMELER TAKVİMİ (30 GÜN)", "UPCOMING BILLING CALENDAR (30 DAYS)"));
-            sub.setText(I18n.trEn("Önümüzdeki 30 gün içindeki tahsilat tarihleri ve aciliyet durumu", "Billing dates and urgency status within next 30 days"));
-            title.setForeground(ThemePalette.textPrimary());
-            sub.setForeground(ThemePalette.textMuted());
-        });
-
+        card.getChildren().addAll(header, scroll);
         return card;
     }
 
-    private JPanel createSmartAdvisorCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 12));
+    private VBox createSmartAdvisorCard() {
+        VBox card = new VBox(12);
+        card.getStyleClass().add("surface-card");
+        card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        JPanel header = new JPanel(new BorderLayout(0, 10));
-        header.setOpaque(false);
+        VBox header = new VBox(6);
+        Label title = new Label(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
+        title.getStyleClass().add("section-title");
+        Label sub = new Label(I18n.trEn("Yıllık plana geçiş fırsatları ve aynı kategorideki çakışan abonelik uyarıları",
+                "Annual plan savings opportunities and overlapping category warnings"));
+        sub.getStyleClass().add("page-subtitle");
 
-        JPanel titleStack = new JPanel(new GridLayout(2, 1, 0, 2));
-        titleStack.setOpaque(false);
-        JLabel title = new JLabel(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
-        JLabel sub = new JLabel(I18n.trEn("Yıllık plana geçiş fırsatları ve aynı kategorideki çakışan abonelik uyarıları", "Annual plan savings opportunities and overlapping category warnings"));
-        sub.setFont(sub.getFont().deriveFont(Font.PLAIN, 11.5f));
-        titleStack.add(title);
-        titleStack.add(sub);
+        lblTotalSavingsBanner.getStyleClass().add("badge-success");
+        lblTotalSavingsBanner.setMaxWidth(Double.MAX_VALUE);
+        lblTotalSavingsBanner.setPadding(new Insets(8, 12, 8, 12));
 
-        JPanel savingsBanner = new JPanel(new BorderLayout());
-        lblTotalSavingsBanner.setFont(lblTotalSavingsBanner.getFont().deriveFont(Font.BOLD, 12.5f));
-        savingsBanner.add(lblTotalSavingsBanner, BorderLayout.WEST);
+        header.getChildren().addAll(title, sub, lblTotalSavingsBanner);
 
-        header.add(titleStack, BorderLayout.NORTH);
-        header.add(savingsBanner, BorderLayout.SOUTH);
+        ScrollPane scroll = new ScrollPane(advisorListContainer);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
-        advisorListContainer.setLayout(new BoxLayout(advisorListContainer, BoxLayout.Y_AXIS));
-        advisorListContainer.setOpaque(false);
-
-        JScrollPane scroll = new JScrollPane(advisorListContainer);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.getVerticalScrollBar().setUnitIncrement(14);
-
-        card.add(header, BorderLayout.NORTH);
-        card.add(scroll, BorderLayout.CENTER);
-
-        themeUpdaters.add(() -> {
-            ThemePalette.styleCard(card, 16, 16, 18, 16, 18);
-            title.setText(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
-            sub.setText(I18n.trEn("Yıllık plana geçiş fırsatları ve aynı kategorideki çakışan abonelik uyarıları", "Annual plan savings opportunities and overlapping category warnings"));
-            title.setForeground(ThemePalette.textPrimary());
-            sub.setForeground(ThemePalette.textMuted());
-            ThemePalette.styleTintedBox(savingsBanner, 12, ThemePalette.success(), 10, 14, 10, 14);
-            lblTotalSavingsBanner.setForeground(ThemePalette.success());
-        });
-
+        card.getChildren().addAll(header, scroll);
         return card;
     }
 
     public final void applyThemeStyles() {
-        for (Runnable r : themeUpdaters) {
-            r.run();
-        }
         refreshContent();
     }
 
     public final void refreshContent() {
         populateUpcomingCalendar();
         populateAdvisorRecommendations();
-        revalidate();
-        repaint();
     }
 
     private void populateUpcomingCalendar() {
-        upcomingListContainer.removeAll();
+        upcomingListContainer.getChildren().clear();
         LocalDate today = LocalDate.now();
         List<Subscription> plannedCancellations = budgetService.getPlannedCancellations();
         List<Subscription> upcoming = budgetService.getUpcomingSubscriptions(today, 30);
 
         if (!plannedCancellations.isEmpty()) {
-            JLabel lblPlannedSec = new JLabel(com.subguard.util.I18n.trEn(
+            Label lblPlannedSec = new Label(I18n.trEn(
                     "PLANLANMIŞ İPTALLER VE HATIRLATICILAR (" + plannedCancellations.size() + ")",
                     "PLANNED CANCELLATIONS & REMINDERS (" + plannedCancellations.size() + ")"
             ));
-            lblPlannedSec.setFont(lblPlannedSec.getFont().deriveFont(Font.BOLD, 11.5f));
-            lblPlannedSec.setForeground(ThemePalette.warning());
-            lblPlannedSec.setBorder(new EmptyBorder(0, 2, 6, 2));
-            upcomingListContainer.add(lblPlannedSec);
+            lblPlannedSec.getStyleClass().add("badge-warning");
+            upcomingListContainer.getChildren().add(lblPlannedSec);
 
             for (Subscription sub : plannedCancellations) {
-                JPanel pCard = new JPanel(new BorderLayout(12, 4));
-                ThemePalette.styleTintedBox(pCard, 12, ThemePalette.warning(), 10, 14, 10, 14);
-                pCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
+                HBox pCard = new HBox(12);
+                pCard.getStyleClass().add("elevated-card");
+                pCard.setAlignment(Pos.CENTER_LEFT);
 
-                JPanel mid = new JPanel(new GridLayout(2, 1, 0, 2));
-                mid.setOpaque(false);
-                JLabel lblName = new JLabel("" + sub.getTitle() + "  •  "
-                        + com.subguard.util.I18n.trEn("Hedef İptal: ", "Target Cancel: ")
+                VBox mid = new VBox(3);
+                HBox.setHgrow(mid, Priority.ALWAYS);
+                Label lblName = new Label(sub.getTitle() + "  •  "
+                        + I18n.trEn("Hedef İptal: ", "Target Cancel: ")
                         + sub.getPlannedCancellationDate());
-                lblName.setFont(lblName.getFont().deriveFont(Font.BOLD, 12.5f));
-                lblName.setForeground(ThemePalette.textPrimary());
+                lblName.getStyleClass().add("section-title");
 
                 String reasonText = (sub.getCancellationReason() == null || sub.getCancellationReason().isBlank())
-                        ? com.subguard.util.I18n.trEn("Not yok", "No note")
+                        ? I18n.trEn("Not yok", "No note")
                         : sub.getCancellationReason();
-                JLabel lblMeta = new JLabel(com.subguard.util.I18n.trEn(
+                Label lblMeta = new Label(I18n.trEn(
                         "Yenilemeden " + sub.getReminderDaysBefore() + " gün önce uyar  |  Not: " + reasonText,
                         "Remind " + sub.getReminderDaysBefore() + " days before  |  Note: " + reasonText
                 ));
-                lblMeta.setFont(lblMeta.getFont().deriveFont(Font.PLAIN, 11f));
-                lblMeta.setForeground(ThemePalette.textSecondary());
-                mid.add(lblName);
-                mid.add(lblMeta);
+                lblMeta.getStyleClass().add("card-metric-sub");
+                mid.getChildren().addAll(lblName, lblMeta);
 
-                JButton btnManage = new JButton(com.subguard.util.I18n.trEn("Planı Yönet", "Manage Plan"));
-                ThemePalette.styleTintedButton(btnManage, 10, ThemePalette.warning(), "5,10,5,10");
-                btnManage.setFont(btnManage.getFont().deriveFont(Font.BOLD, 11f));
-                btnManage.addActionListener(e -> {
-                    Window win = SwingUtilities.getWindowAncestor(this);
-                    CancellationPlanDialog dlg = new CancellationPlanDialog(win, sub, budgetService);
-                    dlg.setVisible(true);
-                    if (dlg.isSaved()) {
+                Button btnManage = new Button(I18n.trEn("Planı Yönet", "Manage Plan"),
+                        FxIcons.svg(FxIcons.Bell, 13, ThemePalette.fxWarning()));
+                btnManage.getStyleClass().add("btn-warning");
+                FxAnimations.attachButtonMicroInteraction(btnManage);
+                btnManage.setOnAction(e -> {
+                    Stage owner = getScene() != null && getScene().getWindow() instanceof Stage s ? s : null;
+                    if (CancellationPlanDialog.showFx(owner, sub, budgetService)) {
                         if (onDataModifiedCallback != null) onDataModifiedCallback.run();
                         refreshContent();
                     }
                 });
 
-                pCard.add(mid, BorderLayout.CENTER);
-                pCard.add(btnManage, BorderLayout.EAST);
-                upcomingListContainer.add(pCard);
-                upcomingListContainer.add(Box.createVerticalStrut(8));
+                pCard.getChildren().addAll(mid, btnManage);
+                upcomingListContainer.getChildren().add(pCard);
             }
-            upcomingListContainer.add(Box.createVerticalStrut(6));
         }
 
         if (upcoming.isEmpty() && plannedCancellations.isEmpty()) {
-            JLabel empty = new JLabel(I18n.trEn("Önümüzdeki 30 gün içinde planlanmış aktif abonelik ödemesi bulunmuyor.", "No active subscription billing scheduled in next 30 days."));
-            empty.setForeground(ThemePalette.textMuted());
-            empty.setBorder(new EmptyBorder(20, 4, 20, 4));
-            upcomingListContainer.add(empty);
+            Label empty = new Label(I18n.trEn(
+                    "Önümüzdeki 30 gün içinde planlanmış aktif abonelik ödemesi bulunmuyor.",
+                    "No active subscription billing scheduled in the next 30 days."));
+            empty.getStyleClass().add("page-subtitle");
+            empty.setPadding(new Insets(16, 4, 16, 4));
+            upcomingListContainer.getChildren().add(empty);
             return;
         }
 
@@ -222,47 +174,38 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
             LocalDate nextDate = sub.getNextBillingDate(today);
             BigDecimal costTRY = sub.calculateMonthlyCostInTRY(budgetService.getExchangeRateProvider());
 
-            JPanel item = new JPanel(new BorderLayout(12, 4));
-            ThemePalette.styleElevatedCard(item, 12, 10, 14, 10, 14);
-            item.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+            HBox item = new HBox(12);
+            item.getStyleClass().add("elevated-card");
+            item.setAlignment(Pos.CENTER_LEFT);
 
-            Color urgencyColor = days <= 3 ? ThemePalette.danger()
-                    : (days <= 7 ? ThemePalette.warning() : ThemePalette.info());
+            String badgeClass = days <= 3 ? "badge-danger" : (days <= 7 ? "badge-warning" : "badge-info");
             String badgeText = days == 0 ? I18n.trEn("BUGÜN", "TODAY") : (days + I18n.trEn(" Gün Kaldı", " Days Left"));
 
-            JLabel badge = new JLabel(badgeText, SwingConstants.CENTER);
-            badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11f));
-            badge.setForeground(urgencyColor);
-            badge.setPreferredSize(new Dimension(92, 28));
-            ThemePalette.styleTintedBox(badge, 999, urgencyColor, 0, 0, 0, 0);
+            Label badge = new Label(badgeText);
+            badge.getStyleClass().add(badgeClass);
+            badge.setMinWidth(92);
+            badge.setAlignment(Pos.CENTER);
 
-            JPanel mid = new JPanel(new GridLayout(2, 1, 0, 2));
-            mid.setOpaque(false);
-            JLabel lblName = new JLabel(sub.getTitle() + "  •  " + sub.getCategory().getDisplayName());
-            lblName.setFont(lblName.getFont().deriveFont(Font.BOLD, 12.5f));
-            lblName.setForeground(ThemePalette.textPrimary());
-            JLabel lblMeta = new JLabel(I18n.trEn("Tahsilat: ", "Billing: ") + nextDate + (sub.getAssociatedEmail().isBlank() ? "" : "  |  " + sub.getAssociatedEmail()));
-            lblMeta.setFont(lblMeta.getFont().deriveFont(Font.PLAIN, 11f));
-            lblMeta.setForeground(ThemePalette.textMuted());
-            mid.add(lblName);
-            mid.add(lblMeta);
+            VBox mid = new VBox(2);
+            HBox.setHgrow(mid, Priority.ALWAYS);
+            Label lblName = new Label(sub.getTitle() + "  •  " + sub.getCategory().getDisplayName());
+            lblName.getStyleClass().add("section-title");
+            Label lblMeta = new Label(I18n.trEn("Tahsilat: ", "Billing: ") + nextDate
+                    + (sub.getAssociatedEmail().isBlank() ? "" : "  |  " + sub.getAssociatedEmail()));
+            lblMeta.getStyleClass().add("card-metric-sub");
+            mid.getChildren().addAll(lblName, lblMeta);
 
-            JLabel lblAmount = new JLabel(String.format(I18n.trEn("%.2f %s (%.2f ₺/ay)", "%.2f %s (%.2f ₺/mo)"),
+            Label lblAmount = new Label(String.format(I18n.trEn("%.2f %s (%.2f ₺/ay)", "%.2f %s (%.2f ₺/mo)"),
                     sub.getBaseAmount(), sub.getCurrency().getSymbol(), costTRY));
-            lblAmount.setFont(lblAmount.getFont().deriveFont(Font.BOLD, 12f));
-            lblAmount.setForeground(ThemePalette.textPrimary());
+            lblAmount.setStyle("-fx-font-weight: 700; -fx-font-size: 12.5px;");
 
-            item.add(badge, BorderLayout.WEST);
-            item.add(mid, BorderLayout.CENTER);
-            item.add(lblAmount, BorderLayout.EAST);
-
-            upcomingListContainer.add(item);
-            upcomingListContainer.add(Box.createVerticalStrut(8));
+            item.getChildren().addAll(badge, mid, lblAmount);
+            upcomingListContainer.getChildren().add(item);
         }
     }
 
     private void populateAdvisorRecommendations() {
-        advisorListContainer.removeAll();
+        advisorListContainer.getChildren().clear();
 
         List<SavingsRecommendation> recs = budgetService.getAnnualSwitchRecommendations();
         BigDecimal totalPotentialSavings = recs.stream()
@@ -274,81 +217,71 @@ public class SmartAdvisorAndCalendarPanel extends JPanel implements BudgetObserv
                         "Switching all monthly subscriptions to annual could save ~%.2f ₺/year"),
                 totalPotentialSavings));
 
-        // 1. Kategori Çakışma Uyarıları
         List<CategoryOverlapWarning> overlaps = budgetService.getDuplicateCategoryWarnings();
         for (CategoryOverlapWarning warn : overlaps) {
-            JPanel warnCard = new JPanel(new BorderLayout(8, 4));
-            ThemePalette.styleTintedBox(warnCard, 12, ThemePalette.warning(), 10, 14, 10, 14);
-            warnCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+            VBox warnCard = new VBox(4);
+            warnCard.getStyleClass().add("elevated-card");
 
             String names = warn.activeSubscriptions().stream()
                     .map(Subscription::getTitle)
                     .collect(Collectors.joining(", "));
 
-            JLabel lblWarnTitle = new JLabel(I18n.trEn("Kategori Çakışması: ", "Category Overlap: ") + warn.category().getDisplayName()
-                    + String.format(I18n.trEn(" (%d Aktif Abonelik)", " (%d Active Subscriptions)"), warn.activeSubscriptions().size()));
-            lblWarnTitle.setFont(lblWarnTitle.getFont().deriveFont(Font.BOLD, 12f));
-            lblWarnTitle.setForeground(ThemePalette.warning());
+            Label lblWarnTitle = new Label(I18n.trEn("Kategori Çakışması: ", "Category Overlap: ")
+                    + warn.category().getDisplayName()
+                    + String.format(I18n.trEn(" (%d Aktif Abonelik)", " (%d Active Subscriptions)"),
+                    warn.activeSubscriptions().size()));
+            lblWarnTitle.getStyleClass().add("badge-warning");
 
-            JLabel lblWarnSub = new JLabel(String.format(I18n.trEn("Servisler: %s  •  Toplam Aylık Yük: %.2f ₺", "Services: %s  •  Total Monthly Cost: %.2f ₺"),
+            Label lblWarnSub = new Label(String.format(
+                    I18n.trEn("Servisler: %s  •  Toplam Aylık Harcama: %.2f ₺",
+                            "Services: %s  •  Total Monthly Cost: %.2f ₺"),
                     names, warn.totalCategoryMonthlyCostTRY()));
-            lblWarnSub.setFont(lblWarnSub.getFont().deriveFont(Font.PLAIN, 11f));
-            lblWarnSub.setForeground(ThemePalette.textSecondary());
+            lblWarnSub.getStyleClass().add("card-metric-sub");
 
-            warnCard.add(lblWarnTitle, BorderLayout.NORTH);
-            warnCard.add(lblWarnSub, BorderLayout.SOUTH);
-
-            advisorListContainer.add(warnCard);
-            advisorListContainer.add(Box.createVerticalStrut(8));
+            warnCard.getChildren().addAll(lblWarnTitle, lblWarnSub);
+            advisorListContainer.getChildren().add(warnCard);
         }
 
-        // 2. Yıllık Plana Geçiş Önerileri
         for (SavingsRecommendation rec : recs) {
-            JPanel recCard = new JPanel(new BorderLayout(12, 4));
-            ThemePalette.styleElevatedCard(recCard, 12, 10, 14, 10, 14);
-            recCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 72));
+            HBox recCard = new HBox(12);
+            recCard.getStyleClass().add("elevated-card");
+            recCard.setAlignment(Pos.CENTER_LEFT);
 
-            JPanel info = new JPanel(new GridLayout(2, 1, 0, 2));
-            info.setOpaque(false);
-            JLabel lblTitle = new JLabel(rec.subscription().getTitle()
-                    + I18n.trEn("  →  Yılda +", "  →  +") + String.format("%.2f ₺", rec.estimatedAnnualSavingsTRY()) + I18n.trEn(" Tasarruf", " Annual Savings"));
-            lblTitle.setFont(lblTitle.getFont().deriveFont(Font.BOLD, 12.5f));
-            lblTitle.setForeground(ThemePalette.textPrimary());
+            VBox info = new VBox(3);
+            HBox.setHgrow(info, Priority.ALWAYS);
+            Label lblTitle = new Label(rec.subscription().getTitle()
+                    + I18n.trEn("  →  Yılda +", "  →  +")
+                    + String.format("%.2f ₺", rec.estimatedAnnualSavingsTRY())
+                    + I18n.trEn(" Tasarruf", " Annual Savings"));
+            lblTitle.getStyleClass().add("section-title");
 
-            JLabel lblSub = new JLabel(I18n.trEn(
+            Label lblSub = new Label(I18n.trEn(
                     String.format("Mevcut Yıllık Maliyet: %.2f ₺  •  %%17 İndirimli Yıllık Plan: %.2f ₺",
                             rec.currentAnnualCostTRY(), rec.discountedAnnualCostTRY()),
                     String.format("Current Annual Cost: %.2f ₺  •  17%% Discounted Annual Plan: %.2f ₺",
                             rec.currentAnnualCostTRY(), rec.discountedAnnualCostTRY())));
-            lblSub.setFont(lblSub.getFont().deriveFont(Font.PLAIN, 11f));
-            lblSub.setForeground(ThemePalette.textMuted());
+            lblSub.getStyleClass().add("card-metric-sub");
+            info.getChildren().addAll(lblTitle, lblSub);
 
-            info.add(lblTitle);
-            info.add(lblSub);
-
-            JButton btnConvert = new JButton(I18n.trEn("Yıllığa Geçir (%17)", "Switch to Annual (17%)"));
-            btnConvert.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default; margin: 6,12,6,12");
-            btnConvert.setFont(btnConvert.getFont().deriveFont(Font.BOLD, 11f));
-            btnConvert.addActionListener(e -> {
+            Button btnConvert = new Button(I18n.trEn("Yıllığa Geçir (%17)", "Switch to Annual (17%)"));
+            btnConvert.getStyleClass().add("btn-primary");
+            FxAnimations.attachButtonMicroInteraction(btnConvert);
+            btnConvert.setOnAction(e -> {
                 budgetService.convertMonthlyToAnnualWithDiscount(rec.subscription(), rec.suggestedDiscountPercent());
-                if (onDataModifiedCallback != null) {
-                    onDataModifiedCallback.run();
-                }
+                if (onDataModifiedCallback != null) onDataModifiedCallback.run();
                 refreshContent();
             });
 
-            recCard.add(info, BorderLayout.CENTER);
-            recCard.add(btnConvert, BorderLayout.EAST);
-
-            advisorListContainer.add(recCard);
-            advisorListContainer.add(Box.createVerticalStrut(8));
+            recCard.getChildren().addAll(info, btnConvert);
+            advisorListContainer.getChildren().add(recCard);
         }
 
         if (recs.isEmpty() && overlaps.isEmpty()) {
-            JLabel allGood = new JLabel(I18n.trEn("Harika! Tüm abonelikleriniz yıllık planda ve kategori çakışması bulunmuyor.", "Great! All subscriptions are on annual plans and no category overlap found."));
-            allGood.setForeground(ThemePalette.success());
-            allGood.setBorder(new EmptyBorder(20, 4, 20, 4));
-            advisorListContainer.add(allGood);
+            Label allGood = new Label(I18n.trEn(
+                    "Harika! Tüm abonelikleriniz yıllık planda ve kategori çakışması bulunmuyor.",
+                    "Great! All subscriptions are on annual plans and no category overlap found."));
+            allGood.getStyleClass().add("badge-success");
+            advisorListContainer.getChildren().add(allGood);
         }
     }
 

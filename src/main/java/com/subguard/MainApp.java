@@ -11,15 +11,15 @@ import com.subguard.service.FileReminderDeliveryStore;
 import com.subguard.runtime.SystemTrayReminderNotifier;
 import com.subguard.ui.MainFrame;
 import com.subguard.ui.WelcomeAuthFrame;
+import javafx.application.Platform;
 
-import javax.swing.*;
 import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
- * SubGuard Abonelik Yönetim Platformu Başlatıcısı.
- * Kişisel Kullanım (PERSONAL) ve Şirket Yönetimi (COMPANY) çift modlu mimariyi,
- * sözleşme onaylı hesap oluşturma sihirbazını ve SQLite çalışma alanı izolasyonunu başlatır.
+ * SubLoom Abonelik Yönetim Platformu Başlatıcısı (JavaFX).
+ * Bireysel Kullanım (PERSONAL) ve Şirket Yönetimi (COMPANY) çift modlu mimariyi,
+ * Ubuntu GDM tarzı hesap seçici giriş ekranını ve SQLite çalışma alanı izolasyonunu başlatır.
  */
 public class MainApp {
     private static ReminderService reminders;
@@ -65,7 +65,17 @@ public class MainApp {
         } catch (Exception ignored) {
         }
 
-        SwingUtilities.invokeLater(() -> startApplicationFlow(financialRepository, accountRepository, rateProvider));
+        try {
+            Platform.startup(() -> {
+                Platform.setImplicitExit(false);
+                startApplicationFlow(financialRepository, accountRepository, rateProvider);
+            });
+        } catch (IllegalStateException alreadyInitialized) {
+            Platform.runLater(() -> {
+                Platform.setImplicitExit(false);
+                startApplicationFlow(financialRepository, accountRepository, rateProvider);
+            });
+        }
     }
 
     private static void startApplicationFlow(SqliteFinancialRepository financialRepository,
@@ -102,10 +112,16 @@ public class MainApp {
         stopReminders();
         financialRepository.setCurrentWorkspaceId(account.getId());
 
-        BigDecimal workspaceBudget = AppConfigManager.getInstance()
-                .getSavedMonthlyBudgetLimitForWorkspace(account.getId());
-        if (account.isCompanyAccount() && workspaceBudget.compareTo(new BigDecimal("2500.00")) == 0) {
-            workspaceBudget = new BigDecimal("25000.00");
+        BigDecimal workspaceBudget;
+        if (account.isPersonalAccount()) {
+            // Bireysel planda bütçe limiti kavramı kaldırılmıştır; yalnızca harcamalar takip edilir.
+            workspaceBudget = new BigDecimal("999999999.00");
+        } else {
+            workspaceBudget = AppConfigManager.getInstance()
+                    .getSavedMonthlyBudgetLimitForWorkspace(account.getId());
+            if (workspaceBudget.compareTo(new BigDecimal("2500.00")) == 0) {
+                workspaceBudget = new BigDecimal("25000.00");
+            }
         }
 
         BudgetAnalysisService budgetService = new BudgetAnalysisService(

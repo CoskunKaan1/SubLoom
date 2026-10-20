@@ -1,237 +1,201 @@
 package com.subguard.ui;
 
-import com.formdev.flatlaf.FlatClientProperties;
 import com.subguard.model.Subscription;
 import com.subguard.service.BudgetAnalysisService;
 import com.subguard.service.ServiceTemplateCatalog;
 import com.subguard.util.I18n;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
+import java.awt.Desktop;
 import java.net.URI;
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Abonelik İptal Planlama ve Yenileme Öncesi Hatırlatıcı Diyaloğu (Madde 9).
- * İptal planlaması ile gerçek sağlayıcı iptalini açıkça birbirinden ayırır ve
- * sağlayıcının resmi iptal sayfasına yönlendirme bağlantısı sunar.
+ * SubLoom Abonelik İptal Planlama ve Yenileme Öncesi Hatırlatıcı Diyaloğu (JavaFX Modal).
+ * İptal planlaması ile gerçek sağlayıcı iptalini açıkça ayırır ve resmi iptal bağlantısı sunar.
  */
-public class CancellationPlanDialog extends JDialog {
+public class CancellationPlanDialog {
 
-    private final Subscription subscription;
-    private final BudgetAnalysisService budgetService;
-    private boolean saved = false;
+    public static boolean showFx(javafx.stage.Window owner,
+                                 Subscription subscription,
+                                 BudgetAnalysisService budgetService) {
+        AtomicBoolean saved = new AtomicBoolean(false);
 
-    private final JCheckBox chkEnablePlan = new JCheckBox();
-    private final JTextField txtCancelDate = new JTextField(14);
-    private final JComboBox<String> cmbReminderDays = new JComboBox<>();
-    private final JTextField txtReason = new JTextField(24);
+        Stage stage = new Stage();
+        if (owner != null) {
+            stage.initOwner(owner);
+        }
+        stage.initModality(Modality.APPLICATION_MODAL);
+        stage.setTitle("SubLoom — " + I18n.trEn("İptal Planla ve Hatırlatıcı: ", "Cancellation Plan & Reminder: ") + subscription.getTitle());
+        stage.setMinWidth(560);
+        stage.setMinHeight(460);
 
-    public CancellationPlanDialog(Window owner, Subscription subscription, BudgetAnalysisService budgetService) {
-        super(owner, I18n.trEn("İptal Planlama ve Hatırlatıcı — ", "Cancellation Plan & Reminder — ") + subscription.getTitle(),
-                ModalityType.APPLICATION_MODAL);
-        this.subscription = subscription;
-        this.budgetService = budgetService;
+        VBox root = new VBox(14);
+        root.setPadding(new Insets(20, 24, 20, 24));
 
-        initUI(owner);
-    }
+        // 1. Uyarı Banner Kartı
+        VBox warnCard = new VBox(8);
+        warnCard.setPadding(new Insets(14, 16, 14, 16));
+        warnCard.setStyle("-fx-background-color: " + ThemePalette.rgbaCss(ThemePalette.warning(), 0.14)
+                + "; -fx-background-radius: 12px; -fx-border-color: " + ThemePalette.rgbaCss(ThemePalette.warning(), 0.45)
+                + "; -fx-border-radius: 12px;");
 
-    private void initUI(Window owner) {
-        JPanel root = new JPanel(new BorderLayout(0, 14));
-        root.setBackground(ThemePalette.bgBase());
-        root.setBorder(new EmptyBorder(18, 22, 18, 22));
-
-        // 1. Önemli Bilgilendirme Kutusu: İptal Planı vs Gerçek İptal Ayrımı
-        JPanel warningBanner = new JPanel(new BorderLayout(10, 6));
-        ThemePalette.styleTintedBox(warningBanner, 12, ThemePalette.warning(), 12, 14, 12, 14);
-
-        JLabel lblWarnTitle = new JLabel(I18n.trEn(
-                "İptal Planlaması ile Gerçek İptal İşlemi Farklıdır",
-                "Cancellation Planning vs. Actual Provider Cancellation"
+        Label warnTitle = new Label(I18n.trEn(
+                "Önemli: İptal Planı Otomatik Sağlayıcı İptali Değildir",
+                "Important: Reminder Plan Does Not Automatically Cancel with Provider"
         ));
-        lblWarnTitle.setFont(lblWarnTitle.getFont().deriveFont(Font.BOLD, 12.5f));
-        lblWarnTitle.setForeground(ThemePalette.warning());
+        warnTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: " + ThemePalette.toHex(ThemePalette.warning()) + ";");
 
-        JLabel lblWarnBody = new JLabel("<html><body style='width: 480px'>" + I18n.trEn(
-                "Burada oluşturacağınız iptal planı ve hatırlatıcı, ödeme çekilmeden önce sizi SubGuard üzerinden uyarır; "
-                        + "ancak sağlayıcı (Netflix, Spotify, Adobe vb.) üzerindeki aboneliğinizi <b>otomatik olarak iptal etmez</b>. "
-                        + "Gerçek iptal işlemi için aşağıdaki resmi sağlayıcı bağlantısını kullanabilirsiniz.",
-                "Creating a cancellation plan or reminder here alerts you inside SubGuard before renewal, "
-                        + "but <b>does NOT automatically cancel</b> your subscription with the provider. "
-                        + "Use the official provider link below to complete the actual cancellation."
-        ) + "</body></html>");
-        lblWarnBody.setFont(lblWarnBody.getFont().deriveFont(Font.PLAIN, 11.5f));
-        lblWarnBody.setForeground(ThemePalette.textSecondary());
-
-        warningBanner.add(lblWarnTitle, BorderLayout.NORTH);
-        warningBanner.add(lblWarnBody, BorderLayout.CENTER);
+        Label warnDesc = new Label(I18n.trEn(
+                "Burada kuracağınız hatırlatıcı, ödeme çekilmeden önce SubLoom içinde sizi uyarır. "
+                        + "Gerçek iptal işlemi için sağlayıcının resmi hesap sayfasını kullanabilirsiniz.",
+                "Scheduling a reminder alerts you in SubLoom before renewal. "
+                        + "To complete actual cancellation, visit the provider's official account page below."
+        ));
+        warnDesc.getStyleClass().add("sg-subtitle");
+        warnDesc.setWrapText(true);
+        warnCard.getChildren().addAll(warnTitle, warnDesc);
 
         String officialUrl = ServiceTemplateCatalog.getOfficialCancellationUrl(subscription.getTitle());
         if (officialUrl != null) {
-            JButton btnOpenProvider = new JButton(I18n.trEn(
-                    "Sağlayıcının Resmi İptal / Hesap Sayfasına Git (" + officialUrl + ")",
-                    "Open Provider's Official Cancellation Page (" + officialUrl + ")"
-            ));
-            ThemePalette.styleTintedButton(btnOpenProvider, 10, ThemePalette.info(), "6,12,6,12");
-            btnOpenProvider.setFont(btnOpenProvider.getFont().deriveFont(Font.BOLD, 11.5f));
-            btnOpenProvider.addActionListener(e -> openUrl(officialUrl));
-            warningBanner.add(btnOpenProvider, BorderLayout.SOUTH);
+            Button openUrlBtn = new Button(
+                    I18n.trEn("Sağlayıcının Resmi İptal Sayfasını Aç", "Open Official Cancellation Page"),
+                    FxIcons.externalLink(14, ThemePalette.fxInfo())
+            );
+            openUrlBtn.getStyleClass().add("btn-tinted-info");
+            FxAnimations.attachButtonMicroInteraction(openUrlBtn);
+            openUrlBtn.setOnAction(e -> {
+                try {
+                    if (Desktop.isDesktopSupported()) {
+                        Desktop.getDesktop().browse(URI.create(officialUrl));
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            warnCard.getChildren().add(openUrlBtn);
         }
 
-        // 2. Form Alanları Kartı
-        JPanel formCard = new JPanel(new GridBagLayout());
-        ThemePalette.styleCard(formCard, 14, 16, 18, 16, 18);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(6, 6, 6, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.WEST;
+        // 2. Form Kartı
+        VBox formCard = new VBox(12);
+        formCard.getStyleClass().add("sg-card");
+        formCard.setPadding(new Insets(18, 20, 18, 20));
 
-        LocalDate nextBilling = subscription.getNextBillingDate(LocalDate.now());
-        JLabel lblNextBillingInfo = new JLabel(I18n.trEn(
-                "Sıradaki Yenileme Tarihi: " + nextBilling + " (" + subscription.getDaysUntilNextBilling(LocalDate.now()) + " gün kaldı)",
-                "Next Renewal Date: " + nextBilling + " (" + subscription.getDaysUntilNextBilling(LocalDate.now()) + " days left)"
+        CheckBox chkEnable = new CheckBox(I18n.trEn(
+                "Bu abonelik için iptal planı ve yenileme öncesi hatırlatıcıyı etkinleştir",
+                "Enable cancellation plan and pre-renewal reminder for this subscription"
         ));
-        lblNextBillingInfo.setFont(lblNextBillingInfo.getFont().deriveFont(Font.BOLD, 12.5f));
-        lblNextBillingInfo.setForeground(ThemePalette.info());
+        chkEnable.setStyle("-fx-font-weight: bold;");
+        chkEnable.setSelected(subscription.isCancellationPlanned() || subscription.getPlannedCancellationDate() == null);
 
-        chkEnablePlan.setText(I18n.trEn("Bu abonelik için İptal Planı takibini etkinleştir", "Enable Cancellation Plan tracking for this subscription"));
-        chkEnablePlan.setFont(chkEnablePlan.getFont().deriveFont(Font.BOLD, 12.5f));
-        chkEnablePlan.setForeground(ThemePalette.textPrimary());
-        chkEnablePlan.setOpaque(false);
-        chkEnablePlan.setSelected(subscription.isCancellationPlanned());
-
-        LocalDate defaultCancelDate = subscription.getPlannedCancellationDate() != null
+        LocalDate defaultDate = subscription.getPlannedCancellationDate() != null
                 ? subscription.getPlannedCancellationDate()
-                : nextBilling.minusDays(2);
-        txtCancelDate.setText(defaultCancelDate.toString());
-        txtCancelDate.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+                : subscription.getNextRenewalDate();
+        DatePicker datePicker = new DatePicker(defaultDate);
+        datePicker.setMaxWidth(Double.MAX_VALUE);
 
-        cmbReminderDays.addItem("1 " + I18n.trEn("gün önce hatırlat", "day before"));
-        cmbReminderDays.addItem("3 " + I18n.trEn("gün önce hatırlat", "days before"));
-        cmbReminderDays.addItem("7 " + I18n.trEn("gün önce hatırlat", "days before"));
-        cmbReminderDays.addItem("14 " + I18n.trEn("gün önce hatırlat", "days before"));
-        cmbReminderDays.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
-        int rem = subscription.getReminderDaysBefore();
-        if (rem == 1) cmbReminderDays.setSelectedIndex(0);
-        else if (rem == 7) cmbReminderDays.setSelectedIndex(2);
-        else if (rem == 14) cmbReminderDays.setSelectedIndex(3);
-        else cmbReminderDays.setSelectedIndex(1);
+        ComboBox<Integer> cmbDays = new ComboBox<>();
+        cmbDays.getItems().addAll(1, 3, 7, 14);
+        int currentDays = subscription.getReminderDaysBefore() > 0 ? subscription.getReminderDaysBefore() : 3;
+        cmbDays.setValue(cmbDays.getItems().contains(currentDays) ? currentDays : 3);
+        cmbDays.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Integer d) {
+                if (d == null) return "";
+                return d + " " + I18n.trEn("gün önce hatırlat", "days before renewal");
+            }
+            @Override
+            public Integer fromString(String s) { return 3; }
+        });
+        cmbDays.setMaxWidth(Double.MAX_VALUE);
 
-        txtReason.setText(subscription.getCancellationReason());
-        txtReason.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT,
-                I18n.trEn("Örn: Deneme süresi bitiyor / Kullanılmıyor / Yıllık plana geçilecek", "e.g., Trial ending / Underutilized"));
-        txtReason.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+        TextField txtReason = new TextField(subscription.getCancellationReason() != null ? subscription.getCancellationReason() : "");
+        txtReason.setPromptText(I18n.trEn("Örn: Ücretsiz deneme bitiyor / Kullanmıyorum", "e.g. Free trial ending / Rarely used"));
 
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.gridwidth = 2;
-        formCard.add(lblNextBillingInfo, gbc);
+        Runnable syncDisabled = () -> {
+            boolean en = chkEnable.isSelected();
+            datePicker.setDisable(!en);
+            cmbDays.setDisable(!en);
+            txtReason.setDisable(!en);
+        };
+        chkEnable.setOnAction(e -> syncDisabled.run());
+        syncDisabled.run();
 
-        gbc.gridy = 1;
-        formCard.add(chkEnablePlan, gbc);
+        formCard.getChildren().addAll(
+                chkEnable,
+                createLabeled(I18n.trEn("Hedef İptal Tarihi", "Target Cancellation Date"), datePicker),
+                createLabeled(I18n.trEn("Yenilemeden Kaç Gün Önce Uyarılsın?", "Reminder Before Renewal"), cmbDays),
+                createLabeled(I18n.trEn("İptal Nedeni / Not (İsteğe Bağlı)", "Cancellation Note (Optional)"), txtReason)
+        );
 
-        gbc.gridwidth = 1;
-        addRow(formCard, gbc, 2, I18n.trEn("Planlanan İptal Tarihi (YYYY-AA-GG):", "Target Cancellation Date (YYYY-MM-DD):"), txtCancelDate);
-        addRow(formCard, gbc, 3, I18n.trEn("Yenileme / İptal Hatırlatıcısı:", "Renewal / Cancel Reminder:"), cmbReminderDays);
-        addRow(formCard, gbc, 4, I18n.trEn("İptal Notu / Nedeni:", "Cancellation Note / Reason:"), txtReason);
+        // Alt Bar
+        HBox footer = new HBox(10);
+        footer.setAlignment(Pos.CENTER_LEFT);
 
-        // 3. Alt Aksiyon Çubuğu
-        JPanel bottom = new JPanel(new BorderLayout());
-        bottom.setOpaque(false);
+        if (subscription.isCancellationPlanned()) {
+            Button clearBtn = new Button(I18n.trEn("İptal Planını Kaldır", "Clear Plan"), FxIcons.trash(14, ThemePalette.fxDanger()));
+            clearBtn.getStyleClass().add("btn-tinted-danger");
+            FxAnimations.attachButtonMicroInteraction(clearBtn);
+            clearBtn.setOnAction(e -> {
+                subscription.clearCancellationPlan();
+                budgetService.updateRecord(subscription);
+                saved.set(true);
+                stage.close();
+            });
+            footer.getChildren().add(clearBtn);
+        }
 
-        JButton btnClearPlan = new JButton(I18n.trEn("İptal Planını Kaldır", "Remove Cancellation Plan"));
-        ThemePalette.styleTintedButton(btnClearPlan, 10, ThemePalette.danger(), "6,12,6,12");
-        btnClearPlan.setVisible(subscription.isCancellationPlanned());
-        btnClearPlan.addActionListener(e -> {
-            subscription.setCancellationPlanned(false);
-            subscription.setPlannedCancellationDate(null);
-            subscription.setCancellationReason("");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        Button cancelBtn = new Button(I18n.trEn("Vazgeç", "Cancel"));
+        cancelBtn.getStyleClass().add("btn-secondary");
+        cancelBtn.setOnAction(e -> stage.close());
+
+        Button saveBtn = new Button(I18n.trEn("Planı Kaydet", "Save Plan"), FxIcons.check(15, Color.WHITE));
+        saveBtn.getStyleClass().add("btn-primary");
+        FxAnimations.attachButtonMicroInteraction(saveBtn);
+        saveBtn.setOnAction(e -> {
+            if (!chkEnable.isSelected()) {
+                subscription.clearCancellationPlan();
+            } else {
+                LocalDate target = datePicker.getValue() != null ? datePicker.getValue() : subscription.getNextRenewalDate();
+                int days = cmbDays.getValue() != null ? cmbDays.getValue() : 3;
+                subscription.scheduleCancellationPlan(target, days, txtReason.getText().trim());
+            }
             budgetService.updateRecord(subscription);
-            saved = true;
-            dispose();
+            saved.set(true);
+            stage.close();
         });
 
-        JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        rightBtns.setOpaque(false);
+        footer.getChildren().addAll(spacer, cancelBtn, saveBtn);
 
-        JButton btnCancel = new JButton(I18n.trEn("Vazgeç", "Close"));
-        btnCancel.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,14,6,14");
-        btnCancel.addActionListener(e -> dispose());
+        root.getChildren().addAll(warnCard, formCard, footer);
 
-        JButton btnSave = new JButton(I18n.trEn("Planı ve Hatırlatıcıyı Kaydet", "Save Plan & Reminder"));
-        btnSave.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default; margin: 6,16,6,16");
-        btnSave.setFont(btnSave.getFont().deriveFont(Font.BOLD, 12.5f));
-        btnSave.addActionListener(e -> onSave());
+        Scene scene = new Scene(root, 580, 480);
+        ThemePalette.applyFxTheme(scene);
+        stage.setScene(scene);
+        FxAnimations.playPageTransition(root);
+        stage.showAndWait();
 
-        rightBtns.add(btnCancel);
-        rightBtns.add(btnSave);
-
-        bottom.add(btnClearPlan, BorderLayout.WEST);
-        bottom.add(rightBtns, BorderLayout.EAST);
-
-        root.add(warningBanner, BorderLayout.NORTH);
-        root.add(formCard, BorderLayout.CENTER);
-        root.add(bottom, BorderLayout.SOUTH);
-
-        setContentPane(root);
-        pack();
-        setMinimumSize(new Dimension(600, 420));
-        setResizable(false);
-        setLocationRelativeTo(owner);
+        return saved.get();
     }
 
-    private void addRow(JPanel panel, GridBagConstraints gbc, int row, String labelText, JComponent comp) {
-        gbc.gridx = 0;
-        gbc.gridy = row;
-        gbc.weightx = 0.0;
-        JLabel l = new JLabel(labelText);
-        l.setFont(l.getFont().deriveFont(Font.BOLD, 12f));
-        l.setForeground(ThemePalette.textSecondary());
-        panel.add(l, gbc);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        panel.add(comp, gbc);
-    }
-
-    private void onSave() {
-        try {
-            LocalDate parsedDate = LocalDate.parse(txtCancelDate.getText().trim());
-            int[] daysMap = {1, 3, 7, 14};
-            int selectedRem = daysMap[Math.max(0, cmbReminderDays.getSelectedIndex())];
-
-            subscription.setCancellationPlanned(chkEnablePlan.isSelected());
-            subscription.setPlannedCancellationDate(chkEnablePlan.isSelected() ? parsedDate : null);
-            subscription.setReminderDaysBefore(selectedRem);
-            subscription.setCancellationReason(txtReason.getText().trim());
-
-            budgetService.updateRecord(subscription);
-            saved = true;
-            dispose();
-        } catch (DateTimeParseException ex) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.trEn("Lütfen geçerli bir tarih girin (Örn: 2026-10-25).", "Please enter a valid date (YYYY-MM-DD)."),
-                    I18n.trEn("Tarih Hatası", "Date Error"),
-                    JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    private void openUrl(String url) {
-        try {
-            if (Desktop.isDesktopSupported()) {
-                Desktop.getDesktop().browse(URI.create(url));
-            }
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.trEn("Tarayıcı açılamadı. Bağlantı: ", "Could not open browser. Link: ") + url,
-                    I18n.trEn("Bilgi", "Info"),
-                    JOptionPane.INFORMATION_MESSAGE);
-        }
-    }
-
-    public boolean isSaved() {
-        return saved;
+    private static VBox createLabeled(String text, Control c) {
+        VBox box = new VBox(5);
+        Label l = new Label(text);
+        l.setStyle("-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: " + ThemePalette.toHex(ThemePalette.textSecondary()) + ";");
+        box.getChildren().addAll(l, c);
+        return box;
     }
 }

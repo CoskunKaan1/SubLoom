@@ -41,7 +41,8 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
 
     private void loadCachedRatesFromDisk() {
         AppConfigManager config = AppConfigManager.getInstance();
-        for (Currency currency : new Currency[]{Currency.USD, Currency.EUR, Currency.GBP}) {
+        for (Currency currency : Currency.values()) {
+            if (currency == Currency.TRY) continue;
             config.getCachedExchangeRate(currency).ifPresent(rate -> {
                 fallbackProvider.updateRate(currency, rate);
                 loadedFromDiskCache = true;
@@ -64,7 +65,7 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(TCMB_TODAY_XML_URL))
                     .timeout(Duration.ofSeconds(6))
-                    .header("User-Agent", "SubGuard-Desktop/1.0")
+                    .header("User-Agent", "SubLoom-Desktop/2.0")
                     .GET()
                     .build();
 
@@ -85,9 +86,10 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
 
     private void persistRatesToDisk() {
         AppConfigManager config = AppConfigManager.getInstance();
-        config.saveCachedExchangeRate(Currency.USD, fallbackProvider.getRateToTRY(Currency.USD));
-        config.saveCachedExchangeRate(Currency.EUR, fallbackProvider.getRateToTRY(Currency.EUR));
-        config.saveCachedExchangeRate(Currency.GBP, fallbackProvider.getRateToTRY(Currency.GBP));
+        for (Currency currency : Currency.values()) {
+            if (currency == Currency.TRY) continue;
+            config.saveCachedExchangeRate(currency, fallbackProvider.getRateToTRY(currency));
+        }
         config.saveLastRateUpdateTimestamp(lastUpdatedTime);
     }
 
@@ -108,16 +110,42 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
         for (int i = 0; i < currencyNodes.getLength(); i++) {
             Element element = (Element) currencyNodes.item(i);
             String code = element.getAttribute("CurrencyCode");
+            if (code == null || code.isBlank() || "TRY".equalsIgnoreCase(code)) {
+                continue;
+            }
 
-            if ("USD".equals(code) || "EUR".equals(code) || "GBP".equals(code)) {
-                String sellingStr = getElementValue(element, "ForexSelling");
-                if (sellingStr == null || sellingStr.isBlank()) {
-                    sellingStr = getElementValue(element, "BanknoteSelling");
+            Currency matchedCurrency;
+            try {
+                matchedCurrency = Currency.valueOf(code.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException notSupported) {
+                continue;
+            }
+
+            String sellingStr = getElementValue(element, "ForexSelling");
+            if (sellingStr == null || sellingStr.isBlank()) {
+                sellingStr = getElementValue(element, "BanknoteSelling");
+            }
+            if (sellingStr == null || sellingStr.isBlank()) {
+                sellingStr = getElementValue(element, "ForexBuying");
+            }
+
+            if (sellingStr != null && !sellingStr.isBlank()) {
+                BigDecimal rawRate = new BigDecimal(sellingStr.trim().replace(",", "."));
+                BigDecimal unit = BigDecimal.ONE;
+                String unitStr = getElementValue(element, "Unit");
+                if (unitStr != null && !unitStr.isBlank()) {
+                    try {
+                        BigDecimal parsedUnit = new BigDecimal(unitStr.trim());
+                        if (parsedUnit.compareTo(BigDecimal.ZERO) > 0) {
+                            unit = parsedUnit;
+                        }
+                    } catch (Exception ignored) {
+                    }
                 }
-                if (sellingStr != null && !sellingStr.isBlank()) {
-                    BigDecimal rate = new BigDecimal(sellingStr.trim().replace(",", "."))
-                            .setScale(2, RoundingMode.HALF_UP);
-                    fallbackProvider.updateRate(Currency.valueOf(code), rate);
+                int scale = unit.compareTo(BigDecimal.ONE) > 0 ? 4 : 2;
+                BigDecimal ratePerUnit = rawRate.divide(unit, scale, RoundingMode.HALF_UP);
+                if (ratePerUnit.compareTo(BigDecimal.ZERO) > 0) {
+                    fallbackProvider.updateRate(matchedCurrency, ratePerUnit);
                 }
             }
         }
@@ -157,11 +185,11 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
     @Override
     public String getProviderName() {
         if (liveFetched) {
-            return "TCMB Canlı Kur (" + lastUpdatedTime + ")";
+            return com.subguard.util.I18n.trEn("TCMB Canlı Kur", "TCMB Live Rates") + " (" + lastUpdatedTime + ")";
         }
         if (loadedFromDiskCache) {
-            return "TCMB Önbellek (" + lastUpdatedTime + ")";
+            return com.subguard.util.I18n.trEn("TCMB Önbellek", "TCMB Cached Rates") + " (" + lastUpdatedTime + ")";
         }
-        return "Çevrimdışı / Sabit Kur";
+        return com.subguard.util.I18n.trEn("Çevrimdışı / Sabit Kur", "Offline / Fixed Rates");
     }
 }

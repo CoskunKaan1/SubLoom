@@ -70,21 +70,37 @@ public final class LegalContractService {
         return list;
     }
 
+    public static ContractDocument getTermsOfUse() {
+        return buildTermsOfUse();
+    }
+
+    public static ContractDocument getPrivacyPolicy() {
+        return buildPrivacyPolicy();
+    }
+
+    public static ContractDocument getCompanyWorkspaceTerms() {
+        return buildCompanyWorkspaceTerms();
+    }
+
+    public static ContractDocument getOptionalNoticeConsent() {
+        return buildOptionalNoticeConsent();
+    }
+
     private static ContractDocument buildTermsOfUse() {
         String title = I18n.trEn(
                 "Kullanım Koşulları ve Lisans Sözleşmesi",
                 "Terms of Use and Software License Agreement"
         );
         String summary = I18n.trEn(
-                "Zorunlu • SubGuard kullanım kuralları, iptal planlama sınırları ve sorumluluk beyanı",
-                "Mandatory • SubGuard usage rules, cancellation planning limitations, and liability notice"
+                "Zorunlu • SubLoom kullanım kuralları, iptal planlama sınırları ve sorumluluk beyanı",
+                "Mandatory • SubLoom usage rules, cancellation planning limitations, and liability notice"
         );
         String text = I18n.trEn("""
-                SUBGUARD KULLANIM KOŞULLARI VE LİSANS SÖZLEŞMESİ
+                SUBLOOM KULLANIM KOŞULLARI VE LİSANS SÖZLEŞMESİ
                 Sürüm: v2.0 (2026-10) | Yürürlük Tarihi: 16 Ekim 2026
 
                 1. HİZMETİN TANIMI VE KAPSAMI
-                SubGuard; kişisel aboneliklerinizi veya şirketinizin yazılım lisanslarını, ödeme tarihlerini,
+                SubLoom; kişisel aboneliklerinizi veya şirketinizin yazılım lisanslarını, ödeme tarihlerini,
                 maliyet projeksiyonlarını ve iptal hatırlatıcılarını tek bir masaüstü arayüzünden takip etmenizi
                 sağlayan yerel öncelikli (local-first) bir abonelik yönetim yazılımıdır.
 
@@ -96,10 +112,10 @@ public final class LegalContractService {
                 • Her çalışma alanının verileri veritabanı katmanında birbirinden izole edilir.
 
                 3. İPTAL PLANLAMA VE GERÇEK İPTAL AYRIMI (ÖNEMLİ UYARI)
-                • SubGuard içerisinden bir abonelik için "İptal Planı" veya "Hatırlatıcı" oluşturmanız, ilgili
+                • SubLoom içerisinden bir abonelik için "İptal Planı" veya "Hatırlatıcı" oluşturmanız, ilgili
                   hizmet sağlayıcısı (Netflix, Spotify, Adobe, JetBrains vb.) nezdindeki aboneliğinizi OTOMATİK
                   OLARAK İPTAL ETMEZ.
-                • SubGuard, ödeme tarihinden önce sizi bilgilendirir ve varsa sağlayıcının resmi hesap yönetimi
+                • SubLoom, ödeme tarihinden önce sizi bilgilendirir ve varsa sağlayıcının resmi hesap yönetimi
                   sayfasına yönlendirme bağlantısı sunar. Gerçek iptal işlemi kullanıcı tarafından ilgili
                   sağlayıcının kendi platformunda tamamlanmalıdır.
 
@@ -117,11 +133,11 @@ public final class LegalContractService {
                   okuyup işaretlediğini yerel veritabanında zaman damgasıyla kanıtlar.
                 """,
                 """
-                SUBGUARD TERMS OF USE AND SOFTWARE LICENSE AGREEMENT
+                SUBLOOM TERMS OF USE AND SOFTWARE LICENSE AGREEMENT
                 Version: v2.0 (2026-10) | Effective Date: October 16, 2026
 
                 1. PURPOSE AND SCOPE OF THE APPLICATION
-                SubGuard is a local-first desktop subscription management platform designed to help you track
+                SubLoom is a local-first desktop subscription management platform designed to help you track
                 personal subscriptions or company software licenses, renewal dates, cost projections, and
                 cancellation reminders in one place.
 
@@ -132,9 +148,9 @@ public final class LegalContractService {
                 • Data belonging to each account/workspace is strictly isolated at the repository layer.
 
                 3. CANCELLATION PLANNING VS. ACTUAL PROVIDER CANCELLATION (IMPORTANT)
-                • Scheduling a "Cancellation Plan" or "Reminder" inside SubGuard DOES NOT automatically cancel
+                • Scheduling a "Cancellation Plan" or "Reminder" inside SubLoom DOES NOT automatically cancel
                   your subscription with the external service provider (e.g., Netflix, Spotify, JetBrains, Adobe).
-                • SubGuard tracks your target cancellation date, notifies you before renewal, and provides direct
+                • SubLoom tracks your target cancellation date, notifies you before renewal, and provides direct
                   links to the provider's official cancellation page where you must complete the actual cancellation.
 
                 4. EXCHANGE RATES AND COST PROJECTIONS
@@ -159,13 +175,13 @@ public final class LegalContractService {
                 "Mandatory • How data is stored locally in SQLite, password hashing, and external connections"
         );
         String text = I18n.trEn("""
-                SUBGUARD GİZLİLİK POLİTİKASI VE VERİ İŞLEME AYDINLATMASI
+                SUBLOOM GİZLİLİK POLİTİKASI VE VERİ İŞLEME AYDINLATMASI
                 Sürüm: v2.0 (2026-10) | Yürürlük Tarihi: 16 Ekim 2026
 
                 1. VERİLERİN SAKLANDIĞI YER (YEREL ÖNCELİKLİ MİMARİ)
-                SubGuard, girdiğiniz hesap bilgilerini, abonelik kayıtlarını, bütçe limitlerini ve sözleşme
+                SubLoom, girdiğiniz hesap bilgilerini, abonelik kayıtlarını, bütçe limitlerini ve sözleşme
                 onay kayıtlarını uzak bir bulut sunucusuna göndermez. Tüm verileriniz kendi bilgisayarınızda
-                kullanıcı profilinize özel dizinde (%LOCALAPPDATA%/SubGuard/subguard.db veya ~/.subguard)
+                kullanıcı profilinize özel dizinde (%LOCALAPPDATA%/SubLoom/subguard.db veya ~/.subguard)
                 yerel olarak saklanır.
 
                 2. İŞLENEN VERİ KATEGORİLERİ VE GÜVENLİK
@@ -196,13 +212,13 @@ public final class LegalContractService {
                 kapsamında kurum içi aydınlatma metni ayrıca düzenlenmelidir.
                 """,
                 """
-                SUBGUARD PRIVACY POLICY AND LOCAL DATA PROCESSING DISCLOSURE
+                SUBLOOM PRIVACY POLICY AND LOCAL DATA PROCESSING DISCLOSURE
                 Version: v2.0 (2026-10) | Effective Date: October 16, 2026
 
                 1. LOCAL-FIRST DATA STORAGE
-                SubGuard does not transmit your subscription records, account credentials, or financial data to
+                SubLoom does not transmit your subscription records, account credentials, or financial data to
                 any proprietary cloud server. All records are stored locally on your device inside your user
-                profile directory (%LOCALAPPDATA%/SubGuard/subguard.db or ~/.subguard).
+                profile directory (%LOCALAPPDATA%/SubLoom/subguard.db or ~/.subguard).
 
                 2. DATA CATEGORIES AND CRYPTOGRAPHIC SECURITY
                 • Account Data: Display name, email address, workspace name, and account type.
@@ -212,7 +228,7 @@ public final class LegalContractService {
                   Company accounts) department and license seat counts.
 
                 3. EXTERNAL NETWORK INTERACTIONS
-                SubGuard only accesses the network in two explicit scenarios:
+                SubLoom only accesses the network in two explicit scenarios:
                 a) TCMB Exchange Rate Sync: A read-only request to tcmb.gov.tr to fetch daily FX rates.
                 b) Optional Gmail OAuth Scanner: Only if you explicitly click "Gmail (OAuth)", read-only access
                    (`gmail.readonly`) is used locally on your machine to detect subscription receipts. Local EML,
@@ -258,7 +274,7 @@ public final class LegalContractService {
                 separated from personal accounts.
 
                 2. LICENSE AND RENEWAL COMPLIANCE
-                Total and used license seat numbers tracked in SubGuard are for internal cost and capacity
+                Total and used license seat numbers tracked in SubLoom are for internal cost and capacity
                 visibility. Actual vendor license compliance remains the responsibility of the organization.
                 """);
         return new ContractDocument(CODE_COMPANY_WORKSPACE, VERSION_COMPANY, true, title, summary, text);
@@ -278,7 +294,7 @@ public final class LegalContractService {
                 Sürüm: v1.0 (2026-10)
 
                 Bu onay tamamen isteğe bağlıdır ve hesap oluşturmak için zorunlu değildir.
-                Onaylamanız halinde SubGuard, yerel abonelik verilerinizi analiz ederek aynı kategorideki
+                Onaylamanız halinde SubLoom, yerel abonelik verilerinizi analiz ederek aynı kategorideki
                 mükerrer abonelik uyarılarını ve yıllık plana geçişte elde edebileceğiniz tahmini indirim
                 ipuçlarını uygulama içerisinde gösterir. Hiçbir veri dış sunuculara gönderilmez ve pazarlama
                 e-postası gönderimi yapılmaz.
@@ -288,7 +304,7 @@ public final class LegalContractService {
                 Version: v1.0 (2026-10)
 
                 This consent is completely optional and is NOT required to create an account.
-                When enabled, SubGuard analyzes your local subscription list to highlight duplicate category
+                When enabled, SubLoom analyzes your local subscription list to highlight duplicate category
                 overlaps and potential annual billing discounts inside the application. No marketing emails
                 are sent and no data leaves your device.
                 """);

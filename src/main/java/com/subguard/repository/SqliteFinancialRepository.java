@@ -30,6 +30,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
     private final Path fallbackFilePath;
     private boolean sqliteAvailable = false;
     private final Map<String, FinancialRecord> fallbackCache = new LinkedHashMap<>();
+    private final Map<String, List<FinancialRecord>> sqliteMemoryCache = new java.util.concurrent.ConcurrentHashMap<>();
     private String currentWorkspaceId = "default";
 
     public SqliteFinancialRepository() {
@@ -48,6 +49,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
 
     public void setCurrentWorkspaceId(String workspaceId) {
         this.currentWorkspaceId = (workspaceId == null || workspaceId.isBlank()) ? "default" : workspaceId.trim();
+        this.sqliteMemoryCache.remove(this.currentWorkspaceId);
     }
 
     private void initializeDatabase() {
@@ -210,6 +212,10 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
             }
             return Optional.empty();
         }
+        List<FinancialRecord> cached = sqliteMemoryCache.get(currentWorkspaceId);
+        if (cached != null) {
+            return cached.stream().filter(r -> r.getId().equals(id)).findFirst();
+        }
         String sql = "SELECT * FROM financial_records WHERE id = ? AND workspace_id = ?";
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -233,6 +239,10 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
                     .filter(r -> r.getWorkspaceId().equals(currentWorkspaceId))
                     .collect(Collectors.toList());
         }
+        List<FinancialRecord> cached = sqliteMemoryCache.get(currentWorkspaceId);
+        if (cached != null) {
+            return new ArrayList<>(cached);
+        }
         List<FinancialRecord> list = new ArrayList<>();
         String sql = "SELECT * FROM financial_records WHERE workspace_id = ? ORDER BY created_at DESC, title ASC";
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
@@ -243,6 +253,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
                     list.add(mapRowToRecord(rs));
                 }
             }
+            sqliteMemoryCache.put(currentWorkspaceId, new ArrayList<>(list));
             return list;
         } catch (SQLException e) {
             throw new DataPersistenceException("SQLite listeleme hatası: " + e.getMessage(), e);
@@ -266,6 +277,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
             ps.setString(1, id);
             ps.setString(2, currentWorkspaceId);
             int affected = ps.executeUpdate();
+            sqliteMemoryCache.remove(currentWorkspaceId);
             if (affected == 0) {
                 throw new EntityNotFoundException(id);
             }
@@ -280,6 +292,10 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
             return (int) fallbackCache.values().stream()
                     .filter(r -> r.getWorkspaceId().equals(currentWorkspaceId))
                     .count();
+        }
+        List<FinancialRecord> cached = sqliteMemoryCache.get(currentWorkspaceId);
+        if (cached != null) {
+            return cached.size();
         }
         String sql = "SELECT COUNT(*) FROM financial_records WHERE workspace_id = ?";
         try (Connection conn = DriverManager.getConnection(jdbcUrl);

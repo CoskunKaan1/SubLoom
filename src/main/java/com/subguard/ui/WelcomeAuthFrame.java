@@ -9,908 +9,1020 @@ import com.subguard.repository.AccountRepository;
 import com.subguard.service.LegalContractService;
 import com.subguard.service.LegalContractService.ContractDocument;
 import com.subguard.util.I18n;
+import javafx.application.Platform;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
+import javafx.stage.Stage;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * Uygulama ilk açılış / karşılama, mevcut hesaba giriş ve
- * 3 adımlı hesap oluşturma (Kişisel Kullanım & Şirket Yönetimi) ekranı.
+ * SubLoom Karşılama, Ubuntu (GDM) Tarzı Kayıtlı Hesap Seçici (Tıklayınca Şifre Soran Widget Listesi)
+ * ve 3 Adımlı Yeni Hesap Oluşturma Sihirbazı (JavaFX Stage).
  */
-public class WelcomeAuthFrame extends JFrame {
+public class WelcomeAuthFrame {
+
+    private static final double WIDGET_WIDTH = 520.0;
+    private static Stage activeWelcomeStage;
 
     private final AccountRepository accountRepository;
     private final Consumer<UserAccount> onAuthenticated;
 
-    private CardLayout rootCards;
-    private JPanel rootPanel;
+    private Stage stage;
+    private BorderPane rootPane;
+    private StackPane contentHolder;
 
-    // Seçilen hesap türü (Adım 1 -> Adım 2 -> Adım 3)
+    // Hesap oluşturma sihirbazı durumu
     private AccountType selectedAccountType = AccountType.PERSONAL;
+    private TextField fullNameField;
+    private TextField emailField;
+    private TextField companyWorkspaceField;
+    private PasswordField passwordField;
+    private PasswordField passwordConfirmField;
+    private ComboBox<Currency> defaultCurrencyCombo;
+    private Label step2ErrorLabel;
 
-    // Adım 2 form alanları
-    private JLabel step2TitleLabel;
-    private JLabel step2BadgeLabel;
-    private JPanel companyNameRow;
-    private JTextField companyWorkspaceField;
-    private JLabel fullNameLabel;
-    private JTextField fullNameField;
-    private JLabel emailLabel;
-    private JTextField emailField;
-    private JPasswordField passwordField;
-    private JPasswordField passwordConfirmField;
-    private JPanel companySettingsRow;
-    private JComboBox<Currency> defaultCurrencyCombo;
-    private JComboBox<String> timezoneCombo;
-
-    // Adım 3 sözleşme onay kutuları
-    private JLabel step3SubtitleLabel;
-    private JCheckBox termsCheckBox;
-    private JCheckBox privacyCheckBox;
-    private JPanel companyTermsCard;
-    private JCheckBox companyTermsCheckBox;
-    private JCheckBox optionalUpdatesCheckBox;
-    private JButton createAccountBtn;
-
-    // Giriş ekranı alanları
-    private JComboBox<UserAccountItem> savedAccountsCombo;
-    private JTextField loginEmailField;
-    private JPasswordField loginPasswordField;
+    // Adım 3 sözleşme onayları
+    private CheckBox termsCheckBox;
+    private CheckBox privacyCheckBox;
+    private CheckBox companyTermsCheckBox;
+    private CheckBox optionalUpdatesCheckBox;
+    private Button createAccountBtn;
+    private Label step3ErrorLabel;
 
     public WelcomeAuthFrame(AccountRepository accountRepository, Consumer<UserAccount> onAuthenticated) {
         this.accountRepository = accountRepository;
         this.onAuthenticated = onAuthenticated;
-
-        setTitle("SubGuard — " + I18n.t("Hoş Geldiniz", "Welcome"));
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(980, 700);
-        setMinimumSize(new Dimension(880, 640));
-        setLocationRelativeTo(null);
-
-        initUI();
+        if (Platform.isFxApplicationThread()) {
+            initStage();
+        }
     }
 
-    private void initUI() {
-        JPanel outer = new JPanel(new BorderLayout(0, 0));
-        outer.setBackground(ThemePalette.bgBase());
-        outer.add(createTopBar(), BorderLayout.NORTH);
-
-        rootCards = new CardLayout();
-        rootPanel = new JPanel(rootCards);
-        rootPanel.setOpaque(false);
-
-        rootPanel.add(createStep1SelectionView(), "STEP_1");
-        rootPanel.add(createStep2FormView(), "STEP_2");
-        rootPanel.add(createStep3AgreementsView(), "STEP_3");
-        rootPanel.add(createLoginView(), "LOGIN");
-
-        outer.add(rootPanel, BorderLayout.CENTER);
-        setContentPane(outer);
-        rootCards.show(rootPanel, "STEP_1");
+    public static void closeAllWelcomeStages() {
+        Runnable closeTask = () -> {
+            if (activeWelcomeStage != null) {
+                try {
+                    activeWelcomeStage.hide();
+                    activeWelcomeStage.close();
+                } catch (Exception ignored) {
+                }
+                activeWelcomeStage = null;
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            closeTask.run();
+        } else {
+            Platform.runLater(closeTask);
+        }
     }
 
-    private JPanel createTopBar() {
-        JPanel bar = new JPanel(new BorderLayout(12, 0));
-        bar.setBackground(ThemePalette.bgCard());
-        bar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemePalette.borderSubtle()),
-                new EmptyBorder(12, 24, 12, 24)
-        ));
+    public void setVisible(boolean visible) {
+        Runnable task = () -> {
+            if (stage == null) {
+                initStage();
+            }
+            if (visible) {
+                stage.setMaximized(false);
+                stage.show();
+                stage.centerOnScreen();
+                stage.toFront();
+            } else {
+                stage.hide();
+                stage.close();
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            task.run();
+        } else {
+            Platform.runLater(task);
+        }
+    }
 
-        JPanel brandPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        brandPanel.setOpaque(false);
-        JLabel logo = new JLabel("SubGuard");
-        logo.setFont(ThemePalette.font(Font.BOLD, 17));
-        logo.setForeground(ThemePalette.textPrimary());
+    public void dispose() {
+        Runnable task = () -> {
+            if (stage != null) {
+                stage.hide();
+                stage.close();
+            }
+            if (activeWelcomeStage == stage) {
+                activeWelcomeStage = null;
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            task.run();
+        } else {
+            Platform.runLater(task);
+        }
+    }
 
-        JLabel versionTag = new JLabel("v2.0");
-        versionTag.setFont(ThemePalette.font(Font.BOLD, 11));
-        versionTag.setForeground(ThemePalette.PRIMARY);
-        ThemePalette.styleTintedBox(versionTag, ThemePalette.primarySoft(), ThemePalette.primaryBorder(), 10, new Insets(2, 8, 2, 8));
+    public Stage getStage() {
+        return stage;
+    }
 
-        brandPanel.add(logo);
-        brandPanel.add(versionTag);
+    private void initStage() {
+        if (activeWelcomeStage != null && activeWelcomeStage != stage) {
+            try {
+                activeWelcomeStage.hide();
+                activeWelcomeStage.close();
+            } catch (Exception ignored) {
+            }
+        }
+        stage = new Stage();
+        activeWelcomeStage = stage;
+        stage.setTitle("SubLoom — " + I18n.trEn("Oturum Açın", "Sign In"));
+        stage.setMinWidth(900);
+        stage.setMinHeight(640);
+        stage.setMaximized(false);
 
-        JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        rightActions.setOpaque(false);
+        rootPane = new BorderPane();
+        contentHolder = new StackPane();
 
-        JButton langBtn = new JButton(I18n.isEnglish() ? "EN" : "TR");
-        langBtn.setFont(ThemePalette.font(Font.BOLD, 11));
-        langBtn.setFocusPainted(false);
-        langBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        langBtn.setToolTipText(I18n.t("Dili Değiştir (TR / EN)", "Toggle Language (TR / EN)"));
-        ThemePalette.styleTintedButton(langBtn, ThemePalette.bgElevated(), ThemePalette.borderSubtle(), ThemePalette.textPrimary(), 10, new Insets(5, 10, 5, 10));
-        langBtn.addActionListener(e -> {
-            String next = I18n.isEnglish() ? "tr" : "en";
-            AppConfigManager.getInstance().setLanguagePreference(next);
-            initUI();
-            revalidate();
-            repaint();
-        });
+        Scene scene = new Scene(rootPane, 1060, 700);
+        ThemePalette.applyFxTheme(scene);
+        stage.setScene(scene);
+        stage.centerOnScreen();
 
-        // Sağ üst köşede yazısız tek ay ikonu ()
-        JButton moonBtn = new JButton(ThemePalette.isDark() ? I18n.trEn("Açık Tema", "Light Theme") : I18n.trEn("Koyu Tema", "Dark Theme"));
-        moonBtn.setFont(ThemePalette.font(Font.PLAIN, 15));
-        moonBtn.setFocusPainted(false);
-        moonBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        moonBtn.setToolTipText(I18n.t("Karanlık / Aydınlık Modu Değiştir", "Toggle Dark / Light Mode"));
-        ThemePalette.styleTintedButton(moonBtn, ThemePalette.bgElevated(), ThemePalette.borderSubtle(), ThemePalette.textPrimary(), 10, new Insets(5, 10, 5, 10));
-        moonBtn.addActionListener(e -> {
+        rebuildUI(false);
+    }
+
+    private void rebuildUI(boolean openWizardDirectly) {
+        stage.setTitle("SubLoom — " + I18n.trEn("Oturum Açın", "Sign In"));
+        if (stage.getScene() != null) {
+            ThemePalette.applyFxTheme(stage.getScene());
+        }
+
+        rootPane.setTop(createTopBar());
+        rootPane.setCenter(contentHolder);
+
+        if (openWizardDirectly) {
+            showWizardStep1(true);
+        } else {
+            showUbuntuAccountChooser(false);
+        }
+    }
+
+    private HBox createTopBar() {
+        HBox bar = new HBox(12);
+        bar.getStyleClass().add("sg-topbar");
+        bar.setPadding(new Insets(14, 28, 14, 28));
+        bar.setAlignment(Pos.CENTER_LEFT);
+
+        // Sol: SubLoom Logo + Rozet
+        HBox brandBox = new HBox(10);
+        brandBox.setAlignment(Pos.CENTER_LEFT);
+
+        StackPane logoBadge = new StackPane(FxIcons.layersLogo(20, Color.WHITE));
+        logoBadge.setPrefSize(34, 34);
+        logoBadge.setStyle("-fx-background-color: " + ThemePalette.toHex(ThemePalette.primary()) + "; -fx-background-radius: 10px;");
+
+        Label lblBrand = new Label("SubLoom");
+        lblBrand.getStyleClass().add("sg-title-lg");
+
+        Label lblVer = new Label("v2.0");
+        lblVer.getStyleClass().add("pill-badge-primary");
+
+        brandBox.getChildren().addAll(logoBadge, lblBrand, lblVer);
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        // Sağ: Çok Dilli Seçici (6 Dil) ve Tema Değiştirici
+        HBox rightActions = new HBox(10);
+        rightActions.setAlignment(Pos.CENTER_RIGHT);
+
+        MenuButton langMenu = new MenuButton(
+                I18n.getLanguageBadgeLabel(),
+                FxIcons.globe(15, ThemePalette.fxTextPrimary())
+        );
+        langMenu.getStyleClass().add("btn-secondary");
+        langMenu.setMinWidth(Region.USE_PREF_SIZE);
+        for (I18n.LanguageOption opt : I18n.SUPPORTED_LANGUAGES) {
+            MenuItem item = new MenuItem(opt.nativeName());
+            item.setOnAction(ev -> {
+                AppConfigManager.getInstance().setLanguagePreference(opt.code());
+                rebuildUI(false);
+            });
+            langMenu.getItems().add(item);
+        }
+
+        Button themeBtn = new Button(
+                ThemePalette.isDark() ? I18n.trEn("Açık Mod", "Light") : I18n.trEn("Koyu Mod", "Dark"),
+                ThemePalette.isDark()
+                        ? FxIcons.sun(15, ThemePalette.fxWarning())
+                        : FxIcons.moon(15, ThemePalette.fxPrimary())
+        );
+        themeBtn.getStyleClass().add("btn-secondary");
+        themeBtn.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(themeBtn);
+        themeBtn.setOnAction(e -> {
             boolean nextDark = !ThemePalette.isDark();
             AppConfigManager.getInstance().setThemePreference(nextDark ? "DARK" : "LIGHT");
             ThemePalette.applyLookAndFeel(nextDark);
-            ThemePalette.refreshAllWindows();
-            initUI();
-            revalidate();
-            repaint();
+            rebuildUI(false);
         });
 
-        rightActions.add(langBtn);
-        rightActions.add(moonBtn);
-
-        bar.add(brandPanel, BorderLayout.WEST);
-        bar.add(rightActions, BorderLayout.EAST);
+        rightActions.getChildren().addAll(langMenu, themeBtn);
+        bar.getChildren().addAll(brandBox, spacer, rightActions);
         return bar;
     }
 
     // =========================================================================
-    // ADIM 1: Karşılama ve Kullanım Amacı Seçimi (Kişisel vs Şirket)
+    // 1. UBUNTU (GDM) TARZI HESAP SEÇİCİ VE TIKLAYINCA ŞİFRE SORAN GİRİŞ EKRANI
     // =========================================================================
 
-    private JPanel createStep1SelectionView() {
-        JPanel wrapper = new JPanel(new BorderLayout(0, 18));
-        wrapper.setOpaque(false);
-        wrapper.setBorder(new EmptyBorder(28, 36, 26, 36));
+    private void showUbuntuAccountChooser(boolean animateBack) {
+        VBox outer = new VBox(22);
+        outer.setAlignment(Pos.CENTER);
+        outer.setPadding(new Insets(32, 24, 32, 24));
 
-        // Üst Başlık ve Alt Başlık (Düzenleme.md Bölüm 3.1)
-        JPanel hero = new JPanel();
-        hero.setOpaque(false);
-        hero.setLayout(new BoxLayout(hero, BoxLayout.Y_AXIS));
+        // Üst Karşılama Başlığı
+        VBox headerBox = new VBox(6);
+        headerBox.setAlignment(Pos.CENTER);
 
-        JLabel stepChip = new JLabel(I18n.t("ADIM 1 / 3  •  KULLANIM AMACI SEÇİMİ", "STEP 1 / 3  •  CHOOSE YOUR PURPOSE"));
-        stepChip.setFont(ThemePalette.font(Font.BOLD, 11));
-        stepChip.setForeground(ThemePalette.PRIMARY);
-        stepChip.setAlignmentX(Component.CENTER_ALIGNMENT);
+        StackPane heroIcon = new StackPane(FxIcons.layersLogo(28, ThemePalette.fxPrimary()));
+        heroIcon.setPrefSize(56, 56);
+        heroIcon.setMaxSize(56, 56);
+        heroIcon.setStyle("-fx-background-color: " + ThemePalette.rgbaCss(ThemePalette.primary(), 0.14)
+                + "; -fx-background-radius: 16px; -fx-border-color: " + ThemePalette.rgbaCss(ThemePalette.primary(), 0.35)
+                + "; -fx-border-radius: 16px;");
 
-        JLabel title = new JLabel(I18n.t(
-                "Aboneliklerini yönetmenin daha kolay yolu.",
-                "The easier way to manage your subscriptions."));
-        title.setFont(ThemePalette.font(Font.BOLD, 26));
-        title.setForeground(ThemePalette.textPrimary());
-        title.setAlignmentX(Component.CENTER_ALIGNMENT);
+        Label title = new Label(I18n.trEn("Hoş Geldiniz", "Welcome Back"));
+        title.getStyleClass().add("sg-title-xl");
 
-        JLabel subtitle = new JLabel(I18n.t(
-                "Kişisel aboneliklerini takip et veya şirketinin aboneliklerini profesyonelce yönet.",
-                "Track your personal subscriptions or professionally manage your company's software stack."));
-        subtitle.setFont(ThemePalette.font(Font.PLAIN, 14));
-        subtitle.setForeground(ThemePalette.textSecondary());
-        subtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        hero.add(stepChip);
-        hero.add(Box.createVerticalStrut(8));
-        hero.add(title);
-        hero.add(Box.createVerticalStrut(6));
-        hero.add(subtitle);
-
-        // Yan yana 2 ana kart: A. Kişisel Kullanım | B. Şirket Yönetimi
-        JPanel cardsGrid = new JPanel(new GridLayout(1, 2, 22, 0));
-        cardsGrid.setOpaque(false);
-
-        cardsGrid.add(createPurposeCard(
-                "",
-                I18n.t("Kişisel Kullanım", "Personal Use"),
-                I18n.t("Sade, hızlı ve günlük kullanıma uygun", "Simple, fast and built for everyday use"),
-                I18n.t(
-                        "Kendi dijital aboneliklerinizi kolayca takip edin, ödeme günlerini kaçırmayın ve kullanmadığınız abonelikleri kontrol altında tutun.",
-                        "Easily track your digital subscriptions, never miss a billing date, and keep unused subscriptions under control."),
-                new String[]{
-                        I18n.t("• Aylık ve yıllık abonelik gider özeti", "• Monthly and annual subscription summary"),
-                        I18n.t("• Yaklaşan ödeme günleri ve iptal hatırlatıcıları", "• Upcoming billing dates and cancellation reminders"),
-                        I18n.t("• Karmaşık kurumsal terimler olmadan sade deneyim", "• Clean experience without corporate jargon")
-                },
-                I18n.t("Kişisel Hesap Oluştur →", "Create Personal Account →"),
-                ThemePalette.PRIMARY,
-                () -> openStep2For(AccountType.PERSONAL)
+        Label subtitle = new Label(I18n.trEn(
+                "Oturum açmak için hesabınıza tıklayın veya yeni bir hesap oluşturun.",
+                "Click your account to sign in, or create a new profile below."
         ));
+        subtitle.getStyleClass().add("sg-subtitle");
 
-        cardsGrid.add(createPurposeCard(
-                "",
-                I18n.t("Şirket Yönetimi", "Company Management"),
-                I18n.t("Ekipler, lisanslar ve departman bütçeleri için", "For teams, license seats and department budgets"),
-                I18n.t(
-                        "Şirketinizin kullandığı yazılım aboneliklerini, lisansları, maliyetleri ve yenileme tarihlerini tek merkezden yönetin.",
-                        "Manage your company's software subscriptions, license seats, department costs, and renewal schedules from one hub."),
-                new String[]{
-                        I18n.t("• Departman bazlı yazılım maliyeti ve bütçe kontrolü", "• Department cost breakdown and budget control"),
-                        I18n.t("• Lisans / koltuk (kullanılan / toplam) doluluk takibi", "• License seat (used / total) utilization tracking"),
-                        I18n.t("• Kur riski analizi, kurumsal raporlama ve yenileme takvimi", "• FX exposure analysis, corporate reports and renewal calendar")
-                },
-                I18n.t("Şirket Hesabı Oluştur →", "Create Company Account →"),
-                ThemePalette.ACCENT_PURPLE,
-                () -> openStep2For(AccountType.COMPANY)
-        ));
+        headerBox.getChildren().addAll(heroIcon, title, subtitle);
 
-        // Alt Bölüm: Mevcut Hesaba Giriş / Çalışma Alanı Seçimi
-        JPanel bottomBar = new JPanel(new BorderLayout(16, 0));
-        bottomBar.setBackground(ThemePalette.bgCard());
-        ThemePalette.styleCard(bottomBar, 14, new Insets(14, 20, 14, 20));
+        // Hesap Kartları + Yeni Hesap Oluştur Widget Konteyneri
+        VBox cardsColumn = new VBox(10);
+        cardsColumn.setAlignment(Pos.CENTER);
+        cardsColumn.setMaxWidth(WIDGET_WIDTH);
+        cardsColumn.setPrefWidth(WIDGET_WIDTH);
 
-        List<UserAccount> existingAccounts = accountRepository.findAllAccounts();
-        JPanel leftInfo = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        leftInfo.setOpaque(false);
+        List<UserAccount> accounts = accountRepository.findAll();
+        List<Runnable> collapseOthersCallbacks = new ArrayList<>();
 
-        JLabel existingIcon = new JLabel("");
-        existingIcon.setFont(ThemePalette.font(Font.PLAIN, 18));
-
-        String infoText = existingAccounts.isEmpty()
-                ? I18n.t("Zaten bir hesabınız var mı? Mevcut çalışma alanınıza giriş yapabilirsiniz.",
-                         "Already have an account? Sign in to your existing workspace.")
-                : I18n.t("Bu cihazda kayıtlı " + existingAccounts.size() + " çalışma alanı bulundu. Mevcut hesabınızla devam edebilirsiniz.",
-                         "Found " + existingAccounts.size() + " workspace(s) on this device. You can continue with an existing account.");
-        JLabel existingLabel = new JLabel(infoText);
-        existingLabel.setFont(ThemePalette.font(Font.PLAIN, 13));
-        existingLabel.setForeground(ThemePalette.textSecondary());
-
-        leftInfo.add(existingIcon);
-        leftInfo.add(existingLabel);
-
-        JButton loginViewBtn = new JButton(I18n.t("Mevcut Hesaba Giriş / Çalışma Alanı Seç", "Sign In / Select Existing Workspace"));
-        loginViewBtn.setFont(ThemePalette.font(Font.BOLD, 12));
-        loginViewBtn.setFocusPainted(false);
-        loginViewBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        ThemePalette.styleTintedButton(loginViewBtn, ThemePalette.primarySoft(), ThemePalette.primaryBorder(), ThemePalette.PRIMARY, 10, new Insets(8, 16, 8, 16));
-        loginViewBtn.addActionListener(e -> {
-            refreshSavedAccountsCombo();
-            rootCards.show(rootPanel, "LOGIN");
-        });
-
-        bottomBar.add(leftInfo, BorderLayout.WEST);
-        bottomBar.add(loginViewBtn, BorderLayout.EAST);
-
-        wrapper.add(hero, BorderLayout.NORTH);
-        wrapper.add(cardsGrid, BorderLayout.CENTER);
-        wrapper.add(bottomBar, BorderLayout.SOUTH);
-        return wrapper;
-    }
-
-    private JPanel createPurposeCard(String emoji, String title, String badgeText, String description,
-                                     String[] bulletPoints, String ctaText, Color accentColor, Runnable onSelect) {
-        JPanel card = new JPanel(new BorderLayout(0, 14));
-        card.setBackground(ThemePalette.bgCard());
-        ThemePalette.styleCard(card, 18, new Insets(24, 24, 22, 24));
-
-        JPanel topSection = new JPanel();
-        topSection.setOpaque(false);
-        topSection.setLayout(new BoxLayout(topSection, BoxLayout.Y_AXIS));
-
-        JPanel headerRow = new JPanel(new BorderLayout(10, 0));
-        headerRow.setOpaque(false);
-        headerRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        JLabel iconLabel = new JLabel((emoji == null || emoji.isBlank()) ? title : (emoji + "  " + title));
-        iconLabel.setFont(ThemePalette.font(Font.BOLD, 20));
-        iconLabel.setForeground(ThemePalette.textPrimary());
-
-        JLabel badge = new JLabel(badgeText);
-        badge.setFont(ThemePalette.font(Font.BOLD, 11));
-        badge.setForeground(accentColor);
-
-        headerRow.add(iconLabel, BorderLayout.NORTH);
-        headerRow.add(badge, BorderLayout.SOUTH);
-
-        JTextArea descArea = new JTextArea(description);
-        descArea.setEditable(false);
-        descArea.setLineWrap(true);
-        descArea.setWrapStyleWord(true);
-        descArea.setOpaque(false);
-        descArea.setFont(ThemePalette.font(Font.PLAIN, 13));
-        descArea.setForeground(ThemePalette.textSecondary());
-        descArea.setAlignmentX(Component.LEFT_ALIGNMENT);
-        descArea.setBorder(new EmptyBorder(10, 0, 8, 0));
-
-        topSection.add(headerRow);
-        topSection.add(descArea);
-
-        JPanel bulletsPanel = new JPanel();
-        bulletsPanel.setOpaque(false);
-        bulletsPanel.setLayout(new BoxLayout(bulletsPanel, BoxLayout.Y_AXIS));
-        bulletsPanel.setBorder(new EmptyBorder(6, 4, 6, 4));
-        for (String bp : bulletPoints) {
-            JLabel item = new JLabel(bp);
-            item.setFont(ThemePalette.font(Font.PLAIN, 12));
-            item.setForeground(ThemePalette.textPrimary());
-            item.setBorder(new EmptyBorder(4, 0, 4, 0));
-            bulletsPanel.add(item);
+        for (int i = 0; i < accounts.size(); i++) {
+            UserAccount acc = accounts.get(i);
+            boolean expandFirstByDefault = (accounts.size() == 1 && i == 0);
+            VBox accountCard = createUbuntuAccountWidget(acc, collapseOthersCallbacks, expandFirstByDefault);
+            cardsColumn.getChildren().add(accountCard);
         }
 
-        JButton actionBtn = new JButton(ctaText);
-        actionBtn.setFont(ThemePalette.font(Font.BOLD, 13));
-        actionBtn.setBackground(accentColor);
-        actionBtn.setForeground(Color.WHITE);
-        actionBtn.setFocusPainted(false);
-        actionBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        actionBtn.setBorder(new EmptyBorder(12, 18, 12, 18));
-        actionBtn.addActionListener(e -> onSelect.run());
+        // Açık hesapların hemen altında aynı boyutta "+ Yeni Hesap Oluştur" Widget'ı
+        HBox createAccountWidget = createNewAccountWidgetCard();
+        cardsColumn.getChildren().add(createAccountWidget);
 
-        card.add(topSection, BorderLayout.NORTH);
-        card.add(bulletsPanel, BorderLayout.CENTER);
-        card.add(actionBtn, BorderLayout.SOUTH);
+        ScrollPane scroll = new ScrollPane(cardsColumn);
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setMaxWidth(WIDGET_WIDTH + 24);
+        scroll.setStyle("-fx-background-color: transparent; -fx-background: transparent;");
+        VBox.setVgrow(scroll, Priority.SOMETIMES);
+
+        outer.getChildren().addAll(headerBox, scroll);
+
+        contentHolder.getChildren().setAll(outer);
+        if (animateBack) {
+            FxAnimations.playStepSlide(outer, false);
+        } else {
+            FxAnimations.playPageTransition(outer);
+        }
+    }
+
+    private void confirmAndRemoveAccount(UserAccount account) {
+        String displayTitle = account.isCompanyAccount() ? account.getWorkspaceName() : account.getDisplayName();
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                I18n.trEn(
+                        "'" + displayTitle + "' (" + account.getEmail() + ") hesabını ve bu hesaba ait tüm abonelik verilerini kalıcı olarak kaldırmak istiyor musunuz?",
+                        "Are you sure you want to permanently remove '" + displayTitle + "' (" + account.getEmail() + ") and all its subscription data?"
+                ),
+                ButtonType.YES, ButtonType.NO);
+        if (stage != null) {
+            confirm.initOwner(stage);
+        }
+        confirm.setTitle(I18n.trEn("Hesabı Kaldır", "Remove Account"));
+        confirm.setHeaderText(I18n.trEn("Hesabı Kaldır", "Remove Account"));
+
+        Optional<ButtonType> res = confirm.showAndWait();
+        if (res.isPresent() && res.get() == ButtonType.YES) {
+            accountRepository.deleteAccountAndData(account.getId());
+            Optional<String> activeId = AppConfigManager.getInstance().getActiveAccountId();
+            if (activeId.isPresent() && activeId.get().equals(account.getId())) {
+                AppConfigManager.getInstance().clearActiveSession();
+            }
+            showUbuntuAccountChooser(false);
+        }
+    }
+
+    /**
+     * Ubuntu (GDM) tarzı tekil kullanıcı widget kartı.
+     * Üzerine tıklanınca şifre giriş alanı kartın içinde akıcı bir animasyonla açılır.
+     * Ayrıca doğrudan kart üzerinden hesap kaldırma imkanı sunar.
+     */
+    private VBox createUbuntuAccountWidget(UserAccount account,
+                                           List<Runnable> collapseOthersCallbacks,
+                                           boolean startExpanded) {
+        VBox card = new VBox(0);
+        card.getStyleClass().add(startExpanded ? "sg-card-selected" : "sg-card-interactive");
+        card.setPrefWidth(WIDGET_WIDTH);
+        card.setMaxWidth(WIDGET_WIDTH);
+        card.setPadding(new Insets(14, 18, 14, 18));
+
+        // Üst Satır: Avatar + İsim/E-posta + Hesap Türü Rozeti + Hesabı Kaldır Butonu
+        HBox topRow = new HBox(12);
+        topRow.setAlignment(Pos.CENTER_LEFT);
+        topRow.setMinHeight(46);
+
+        boolean isCompany = account.isCompanyAccount();
+        java.awt.Color accentAwt = isCompany ? ThemePalette.purple() : ThemePalette.primary();
+
+        // Baş harf Avatarı
+        StackPane avatar = new StackPane();
+        avatar.setPrefSize(44, 44);
+        avatar.setMinSize(44, 44);
+        avatar.setMaxSize(44, 44);
+        avatar.setStyle("-fx-background-color: " + ThemePalette.rgbaCss(accentAwt, 0.18)
+                + "; -fx-background-radius: 999px; -fx-border-color: " + ThemePalette.rgbaCss(accentAwt, 0.45)
+                + "; -fx-border-radius: 999px;");
+
+        String displayTitle = isCompany ? account.getWorkspaceName() : account.getDisplayName();
+        Label initialsLbl = new Label(extractInitials(displayTitle));
+        initialsLbl.setStyle("-fx-font-weight: bold; -fx-font-size: 15px; -fx-text-fill: " + ThemePalette.toHex(accentAwt) + ";");
+        avatar.getChildren().add(initialsLbl);
+
+        VBox infoBox = new VBox(2);
+        infoBox.setAlignment(Pos.CENTER_LEFT);
+        Label nameLbl = new Label(displayTitle);
+        nameLbl.setStyle("-fx-font-size: 14.5px; -fx-font-weight: bold;");
+
+        String subLine = isCompany
+                ? (account.getDisplayName() + " • " + account.getEmail())
+                : account.getEmail();
+        Label emailLbl = new Label(subLine);
+        emailLbl.getStyleClass().add("sg-muted");
+        infoBox.getChildren().addAll(nameLbl, emailLbl);
+        HBox.setHgrow(infoBox, Priority.ALWAYS);
+
+        Label typeBadge = new Label(isCompany
+                ? I18n.trEn("Şirket", "Company")
+                : I18n.trEn("Bireysel", "Personal"));
+        typeBadge.getStyleClass().add(isCompany ? "pill-badge-purple" : "pill-badge-primary");
+        typeBadge.setMinWidth(Region.USE_PREF_SIZE);
+
+        Node lockOrArrowIcon = FxIcons.chevronRight(16, ThemePalette.fxTextMuted());
+        topRow.getChildren().addAll(avatar, infoBox, typeBadge, lockOrArrowIcon);
+
+        // Alt Satır (Tıklanınca Açılan Şifre Kutusu)
+        VBox unlockBox = new VBox(10);
+        unlockBox.setPadding(new Insets(14, 0, 2, 0));
+        unlockBox.setVisible(startExpanded);
+        unlockBox.setManaged(startExpanded);
+
+        Separator sep = new Separator();
+
+        HBox passRow = new HBox(10);
+        passRow.setAlignment(Pos.CENTER_LEFT);
+
+        PasswordField passField = new PasswordField();
+        passField.setPromptText(I18n.trEn("Parolanızı girin...", "Enter password..."));
+        HBox.setHgrow(passField, Priority.ALWAYS);
+
+        Button signInBtn = new Button(I18n.trEn("Giriş Yap", "Sign In"),
+                FxIcons.chevronRight(15, Color.WHITE));
+        signInBtn.setContentDisplay(ContentDisplay.RIGHT);
+        signInBtn.getStyleClass().add("btn-primary");
+        signInBtn.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(signInBtn);
+
+        passRow.getChildren().addAll(passField, signInBtn);
+
+        HBox optionsRow = new HBox(10);
+        optionsRow.setAlignment(Pos.CENTER_LEFT);
+        CheckBox rememberCheck = new CheckBox(I18n.trEn("Bu cihazda oturumu açık tut", "Keep me signed in"));
+        rememberCheck.setSelected(AppConfigManager.getInstance().isRememberSession());
+
+        Region optSpacer = new Region();
+        HBox.setHgrow(optSpacer, Priority.ALWAYS);
+
+        Button removeAccountBtn = new Button(
+                I18n.trEn("Hesabı Kaldır", "Remove Account"),
+                FxIcons.trash(13, ThemePalette.fxDanger())
+        );
+        removeAccountBtn.getStyleClass().add("btn-tinted-danger");
+        removeAccountBtn.setStyle("-fx-padding: 4 10 4 10; -fx-font-size: 11.5px;");
+        removeAccountBtn.setMinWidth(Region.USE_PREF_SIZE);
+        removeAccountBtn.setOnAction(ev -> confirmAndRemoveAccount(account));
+
+        Label errorLbl = new Label();
+        errorLbl.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + "; -fx-font-size: 11.5px; -fx-font-weight: bold;");
+        errorLbl.setVisible(false);
+        errorLbl.setManaged(false);
+
+        optionsRow.getChildren().addAll(rememberCheck, optSpacer, removeAccountBtn);
+
+        Runnable doLogin = () -> {
+            String pwd = passField.getText();
+            if (pwd == null || pwd.isBlank()) {
+                errorLbl.setText(I18n.trEn("Lütfen parolanızı girin.", "Please enter your password."));
+                errorLbl.setVisible(true);
+                errorLbl.setManaged(true);
+                passField.requestFocus();
+                return;
+            }
+            Optional<UserAccount> verified = accountRepository.authenticate(account.getEmail(), pwd);
+            if (verified.isEmpty()) {
+                errorLbl.setText(I18n.trEn("Hatalı parola, tekrar deneyin.", "Incorrect password."));
+                errorLbl.setVisible(true);
+                errorLbl.setManaged(true);
+                passField.selectAll();
+                passField.requestFocus();
+                return;
+            }
+            UserAccount authAcc = verified.get();
+            AppConfigManager.getInstance().setRememberSession(rememberCheck.isSelected());
+            AppConfigManager.getInstance().setActiveAccountId(authAcc.getId());
+            if (stage != null) {
+                stage.hide();
+                stage.close();
+            }
+            closeAllWelcomeStages();
+            if (onAuthenticated != null) {
+                Platform.runLater(() -> onAuthenticated.accept(authAcc));
+            }
+        };
+
+        signInBtn.setOnAction(e -> doLogin.run());
+        passField.setOnAction(e -> doLogin.run());
+
+        unlockBox.getChildren().addAll(sep, passRow, optionsRow, errorLbl);
+        card.getChildren().addAll(topRow, unlockBox);
+
+        Runnable collapseSelf = () -> {
+            unlockBox.setVisible(false);
+            unlockBox.setManaged(false);
+            errorLbl.setVisible(false);
+            errorLbl.setManaged(false);
+            passField.clear();
+            card.getStyleClass().removeAll("sg-card-selected", "sg-card-interactive");
+            card.getStyleClass().add("sg-card-interactive");
+        };
+        collapseOthersCallbacks.add(collapseSelf);
+
+        topRow.setOnMouseClicked(e -> {
+            boolean currentlyOpen = unlockBox.isVisible();
+            for (Runnable r : collapseOthersCallbacks) {
+                r.run();
+            }
+            if (!currentlyOpen) {
+                card.getStyleClass().removeAll("sg-card-selected", "sg-card-interactive");
+                card.getStyleClass().add("sg-card-selected");
+                unlockBox.setVisible(true);
+                unlockBox.setManaged(true);
+                FxAnimations.playExpandReveal(unlockBox);
+                Platform.runLater(passField::requestFocus);
+            }
+        });
+
+        if (startExpanded) {
+            Platform.runLater(passField::requestFocus);
+        }
+
+        return card;
+    }
+
+    /**
+     * Kayıtlı hesapların hemen altında aynı boyutta yer alan "+ Yeni Hesap Oluştur" widget kartı.
+     * Üzerine tıklanınca 3 adımlı Hesap Oluşturma Sihirbazına yönlendirir.
+     */
+    private HBox createNewAccountWidgetCard() {
+        HBox card = new HBox(14);
+        card.getStyleClass().add("sg-card-interactive");
+        card.setPrefWidth(WIDGET_WIDTH);
+        card.setMaxWidth(WIDGET_WIDTH);
+        card.setMinHeight(74);
+        card.setPadding(new Insets(14, 18, 14, 18));
+        card.setAlignment(Pos.CENTER_LEFT);
+
+        java.awt.Color emeraldAwt = ThemePalette.success();
+        StackPane plusAvatar = new StackPane(FxIcons.plus(20, ThemePalette.fxSuccess()));
+        plusAvatar.setPrefSize(44, 44);
+        plusAvatar.setMinSize(44, 44);
+        plusAvatar.setMaxSize(44, 44);
+        plusAvatar.setStyle("-fx-background-color: " + ThemePalette.rgbaCss(emeraldAwt, 0.16)
+                + "; -fx-background-radius: 999px; -fx-border-color: " + ThemePalette.rgbaCss(emeraldAwt, 0.42)
+                + "; -fx-border-radius: 999px;");
+
+        VBox textCol = new VBox(2);
+        textCol.setAlignment(Pos.CENTER_LEFT);
+        Label lblTitle = new Label(I18n.trEn("Yeni Hesap Oluştur", "Create New Account"));
+        lblTitle.setStyle("-fx-font-size: 14.5px; -fx-font-weight: bold;");
+
+        Label lblSub = new Label(I18n.trEn(
+                "Bireysel kullanım veya şirket yönetimi için yeni profil açın",
+                "Set up a new profile for personal use or company management"
+        ));
+        lblSub.getStyleClass().add("sg-muted");
+        textCol.getChildren().addAll(lblTitle, lblSub);
+        HBox.setHgrow(textCol, Priority.ALWAYS);
+
+        Node arrow = FxIcons.chevronRight(18, ThemePalette.fxSuccess());
+        card.getChildren().addAll(plusAvatar, textCol, arrow);
+
+        FxAnimations.attachCardHoverLift(card);
+        card.setOnMouseClicked(e -> showWizardStep1(true));
+        return card;
+    }
+
+    private String extractInitials(String name) {
+        if (name == null || name.isBlank()) return "SL";
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) {
+            return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase();
+        }
+        return ("" + parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+    }
+
+    // =========================================================================
+    // 2. HESAP OLUŞTURMA SİHİRBAZI — ADIM 1: HESAP TÜRÜ SEÇİMİ
+    // =========================================================================
+
+    private void showWizardStep1(boolean forward) {
+        VBox container = new VBox(22);
+        container.setAlignment(Pos.CENTER);
+        container.setPadding(new Insets(24, 36, 28, 36));
+        container.setMaxWidth(860);
+
+        // Üst Sihirbaz Navigasyon Barı
+        HBox topNav = new HBox(12);
+        topNav.setAlignment(Pos.CENTER_LEFT);
+
+        Button backToChooserBtn = new Button(I18n.trEn("Hesap Listesine Dön", "Back to Account List"),
+                FxIcons.chevronLeft(15, ThemePalette.fxTextPrimary()));
+        backToChooserBtn.getStyleClass().add("btn-secondary");
+        FxAnimations.attachButtonMicroInteraction(backToChooserBtn);
+        backToChooserBtn.setOnAction(e -> showUbuntuAccountChooser(true));
+
+        Region navSpacer = new Region();
+        HBox.setHgrow(navSpacer, Priority.ALWAYS);
+
+        Label stepPill = new Label(I18n.trEn("Adım 1 / 3 • Kullanım Planı Seçimi", "Step 1 / 3 • Select Plan Type"));
+        stepPill.getStyleClass().add("pill-badge-primary");
+
+        topNav.getChildren().addAll(backToChooserBtn, navSpacer, stepPill);
+
+        VBox headerBox = new VBox(6);
+        headerBox.setAlignment(Pos.CENTER);
+        Label title = new Label(I18n.trEn("SubLoom'u Nasıl Kullanacaksınız?", "How Will You Use SubLoom?"));
+        title.getStyleClass().add("sg-title-xl");
+        Label sub = new Label(I18n.trEn(
+                "İhtiyacınıza uygun çalışma planını seçin. İstediğiniz zaman hesaplar arası geçiş yapabilirsiniz.",
+                "Choose the plan that fits your needs. You can switch between accounts anytime."
+        ));
+        sub.getStyleClass().add("sg-subtitle");
+        headerBox.getChildren().addAll(title, sub);
+
+        // İki Seçim Kartı: Bireysel Kullanım vs Şirket Yönetimi
+        HBox cardsRow = new HBox(20);
+        cardsRow.setAlignment(Pos.CENTER);
+
+        VBox personalCard = createPlanChoiceCard(
+                AccountType.PERSONAL,
+                I18n.t("welcome.personal.title", "Bireysel Kullanım"),
+                I18n.trEn(
+                        "Kendi dijital aboneliklerinizi ve aylık harcamalarınızı karmaşık tablolar olmadan sade bir ekranda takip edin.",
+                        "Track your personal subscriptions and monthly spending on a clean, distraction-free screen."
+                ),
+                new String[]{
+                        I18n.trEn("İlk ekranda doğrudan abonelik listesi ve harcama özeti", "Direct subscription list and spending summary on main screen"),
+                        I18n.trEn("Aylık ve yıllık toplam abonelik harcaması takibi", "Monthly and annual total subscription spend tracking"),
+                        I18n.trEn("Yaklaşan ödeme günleri ve iptal hatırlatıcıları", "Upcoming billing dates and cancellation reminders"),
+                        I18n.trEn("20+ hazır şablon ve e-posta/ekstre tarama", "20+ service presets and invoice/statement scanner")
+                },
+                I18n.trEn("Bireysel Hesap Oluştur", "Continue with Personal"),
+                ThemePalette.primary(),
+                FxIcons.user(24, ThemePalette.fxPrimary())
+        );
+
+        VBox companyCard = createPlanChoiceCard(
+                AccountType.COMPANY,
+                I18n.t("welcome.company.title", "Şirket Yönetimi"),
+                I18n.trEn(
+                        "Şirketinizin yazılım lisanslarını, koltuk kapasitesini, departman giderlerini ve sözleşme yenilemelerini yönetin.",
+                        "Manage corporate software licenses, seat capacity, department expenses, and contract renewals."
+                ),
+                new String[]{
+                        I18n.trEn("Lisans koltuk (seat) doluluk ve atıl kapasite takibi", "License seat utilization and idle capacity tracking"),
+                        I18n.trEn("Departman bazlı maliyet kırılımı ve kurumsal bütçe", "Department cost attribution and corporate budgeting"),
+                        I18n.trEn("Kur riski analizi ve dışa aktarılabilir raporlar", "FX exposure analytics and exportable reports"),
+                        I18n.trEn("Kurumsal sözleşme yenileme ve iptal takvimi", "Corporate contract renewal and cancellation calendar")
+                },
+                I18n.trEn("Şirket Hesabı Oluştur", "Continue with Company"),
+                ThemePalette.purple(),
+                FxIcons.building(24, ThemePalette.fxPurple())
+        );
+
+        HBox.setHgrow(personalCard, Priority.ALWAYS);
+        HBox.setHgrow(companyCard, Priority.ALWAYS);
+        cardsRow.getChildren().addAll(personalCard, companyCard);
+
+        container.getChildren().addAll(topNav, headerBox, cardsRow);
+        contentHolder.getChildren().setAll(container);
+        FxAnimations.playStepSlide(container, forward);
+    }
+
+    private VBox createPlanChoiceCard(AccountType type,
+                                      String titleText,
+                                      String descText,
+                                      String[] bullets,
+                                      String ctaText,
+                                      java.awt.Color accent,
+                                      Node iconNode) {
+        VBox card = new VBox(14);
+        card.getStyleClass().add("sg-card-interactive");
+        card.setPadding(new Insets(22, 24, 22, 24));
+        card.setMaxWidth(400);
+
+        HBox topRow = new HBox(12);
+        topRow.setAlignment(Pos.CENTER_LEFT);
+        StackPane iconWrap = new StackPane(iconNode);
+        iconWrap.setPrefSize(46, 46);
+        iconWrap.setStyle("-fx-background-color: " + ThemePalette.rgbaCss(accent, 0.16)
+                + "; -fx-background-radius: 12px; -fx-border-color: " + ThemePalette.rgbaCss(accent, 0.40)
+                + "; -fx-border-radius: 12px;");
+
+        Label lblTitle = new Label(titleText);
+        lblTitle.getStyleClass().add("sg-title-lg");
+        topRow.getChildren().addAll(iconWrap, lblTitle);
+
+        Label lblDesc = new Label(descText);
+        lblDesc.getStyleClass().add("sg-subtitle");
+        lblDesc.setWrapText(true);
+        lblDesc.setMinHeight(40);
+
+        VBox bulletBox = new VBox(8);
+        bulletBox.setPadding(new Insets(6, 0, 8, 0));
+        for (String b : bullets) {
+            HBox bRow = new HBox(8);
+            bRow.setAlignment(Pos.CENTER_LEFT);
+            Node checkIcon = FxIcons.check(14, ThemePalette.toFxColor(accent));
+            Label bLbl = new Label(b);
+            bLbl.setStyle("-fx-font-size: 12.5px;");
+            bLbl.setWrapText(true);
+            bRow.getChildren().addAll(checkIcon, bLbl);
+            bulletBox.getChildren().add(bRow);
+        }
+        VBox.setVgrow(bulletBox, Priority.ALWAYS);
+
+        Button ctaBtn = new Button(ctaText, FxIcons.chevronRight(15, Color.WHITE));
+        ctaBtn.setContentDisplay(ContentDisplay.RIGHT);
+        ctaBtn.getStyleClass().add("btn-primary");
+        ctaBtn.setMaxWidth(Double.MAX_VALUE);
+        if (type == AccountType.COMPANY) {
+            ctaBtn.setStyle("-fx-background-color: " + ThemePalette.toHex(accent) + ";");
+        }
+        FxAnimations.attachButtonMicroInteraction(ctaBtn);
+
+        Runnable selectAction = () -> {
+            this.selectedAccountType = type;
+            showWizardStep2(true);
+        };
+        ctaBtn.setOnAction(e -> selectAction.run());
+        card.setOnMouseClicked(e -> selectAction.run());
+        FxAnimations.attachCardHoverLift(card);
+
+        card.getChildren().addAll(topRow, lblDesc, bulletBox, ctaBtn);
         return card;
     }
 
     // =========================================================================
-    // ADIM 2: Hesap Bilgileri Formu (Kişisel vs Şirket)
+    // 3. HESAP OLUŞTURMA SİHİRBAZI — ADIM 2: HESAP BİLGİLERİ
     // =========================================================================
 
-    private JPanel createStep2FormView() {
-        JPanel wrapper = new JPanel(new BorderLayout(0, 16));
-        wrapper.setOpaque(false);
-        wrapper.setBorder(new EmptyBorder(24, 140, 24, 140));
+    private void showWizardStep2(boolean forward) {
+        VBox outer = new VBox(18);
+        outer.setAlignment(Pos.CENTER);
+        outer.setPadding(new Insets(24, 32, 24, 32));
+        outer.setMaxWidth(600);
 
-        JPanel card = new JPanel(new BorderLayout(0, 16));
-        card.setBackground(ThemePalette.bgCard());
-        ThemePalette.styleCard(card, 18, new Insets(24, 28, 24, 28));
+        HBox topNav = new HBox(12);
+        topNav.setAlignment(Pos.CENTER_LEFT);
+        Button backBtn = new Button(I18n.trEn("Plan Seçimine Dön", "Back to Plan Selection"),
+                FxIcons.chevronLeft(15, ThemePalette.fxTextPrimary()));
+        backBtn.getStyleClass().add("btn-secondary");
+        FxAnimations.attachButtonMicroInteraction(backBtn);
+        backBtn.setOnAction(e -> showWizardStep1(false));
 
-        JPanel header = new JPanel(new BorderLayout(8, 6));
-        header.setOpaque(false);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        step2BadgeLabel = new JLabel();
-        step2BadgeLabel.setFont(ThemePalette.font(Font.BOLD, 11));
-        step2BadgeLabel.setForeground(ThemePalette.PRIMARY);
+        boolean isCompany = selectedAccountType == AccountType.COMPANY;
+        Label stepBadge = new Label(isCompany
+                ? I18n.trEn("Adım 2 / 3 • Şirket Hesap Bilgileri", "Step 2 / 3 • Company Details")
+                : I18n.trEn("Adım 2 / 3 • Bireysel Hesap Bilgileri", "Step 2 / 3 • Personal Details"));
+        stepBadge.getStyleClass().add(isCompany ? "pill-badge-purple" : "pill-badge-primary");
+        topNav.getChildren().addAll(backBtn, spacer, stepBadge);
 
-        step2TitleLabel = new JLabel();
-        step2TitleLabel.setFont(ThemePalette.font(Font.BOLD, 20));
-        step2TitleLabel.setForeground(ThemePalette.textPrimary());
+        VBox formCard = new VBox(14);
+        formCard.getStyleClass().add("sg-card");
+        formCard.setPadding(new Insets(24, 28, 24, 28));
 
-        header.add(step2BadgeLabel, BorderLayout.NORTH);
-        header.add(step2TitleLabel, BorderLayout.CENTER);
+        Label formTitle = new Label(isCompany
+                ? I18n.trEn("Şirket Çalışma Alanı Oluştur", "Create Company Workspace")
+                : I18n.trEn("Bireysel Hesabınızı Oluşturun", "Create Your Personal Account"));
+        formTitle.getStyleClass().add("sg-title-lg");
 
-        JPanel form = new JPanel();
-        form.setOpaque(false);
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        GridPane grid = new GridPane();
+        grid.setHgap(14);
+        grid.setVgap(12);
+        ColumnConstraints col1 = new ColumnConstraints();
+        col1.setHgrow(Priority.ALWAYS);
+        col1.setPercentWidth(50);
+        ColumnConstraints col2 = new ColumnConstraints();
+        col2.setHgrow(Priority.ALWAYS);
+        col2.setPercentWidth(50);
+        grid.getColumnConstraints().addAll(col1, col2);
 
-        // Şirket / Çalışma Alanı Adı (Sadece COMPANY modunda görünür)
-        companyWorkspaceField = new JTextField();
-        companyNameRow = createLabeledFieldRow(
-                I18n.t("Şirket / Çalışma Alanı Adı *", "Company / Workspace Name *"),
-                companyWorkspaceField,
-                I18n.t("Örn: Acme Teknoloji A.Ş.", "e.g., Acme Technologies Inc."));
-
-        fullNameLabel = new JLabel(I18n.t("Ad Soyad *", "Full Name *"));
-        fullNameField = new JTextField();
-        JPanel nameRow = createCustomLabeledFieldRow(fullNameLabel, fullNameField);
-
-        emailLabel = new JLabel(I18n.t("E-posta Adresi *", "Email Address *"));
-        emailField = new JTextField();
-        JPanel emailRow = createCustomLabeledFieldRow(emailLabel, emailField);
-
-        JPanel passGrid = new JPanel(new GridLayout(1, 2, 14, 0));
-        passGrid.setOpaque(false);
-        passwordField = new JPasswordField();
-        passwordConfirmField = new JPasswordField();
-        passGrid.add(createLabeledFieldRow(I18n.t("Şifre (En az 4 karakter) *", "Password (Min 4 chars) *"), passwordField, null));
-        passGrid.add(createLabeledFieldRow(I18n.t("Şifre Tekrarı *", "Confirm Password *"), passwordConfirmField, null));
-
-        // Varsayılan Para Birimi ve Zaman Dilimi (Şirket hesabında gösterilir)
-        companySettingsRow = new JPanel(new GridLayout(1, 2, 14, 0));
-        companySettingsRow.setOpaque(false);
-        defaultCurrencyCombo = new JComboBox<>(Currency.values());
-        timezoneCombo = new JComboBox<>(new String[]{
-                "Europe/Istanbul (GMT+3)",
-                "Europe/London (GMT+0)",
-                "Europe/Berlin (GMT+1)",
-                "America/New_York (GMT-5)"
-        });
-        companySettingsRow.add(createLabeledFieldRow(I18n.t("Varsayılan Para Birimi", "Default Currency"), defaultCurrencyCombo, null));
-        companySettingsRow.add(createLabeledFieldRow(I18n.t("Zaman Dilimi", "Timezone"), timezoneCombo, null));
-
-        for (JPanel g : new JPanel[]{passGrid, companySettingsRow}) {
-            g.setAlignmentX(Component.LEFT_ALIGNMENT);
-            g.setMaximumSize(new Dimension(Integer.MAX_VALUE, g.getPreferredSize().height));
+        int row = 0;
+        companyWorkspaceField = new TextField();
+        companyWorkspaceField.setPromptText(I18n.trEn("Örn: Acme Teknoloji A.Ş.", "e.g. Acme Corp"));
+        if (isCompany) {
+            VBox compBox = createLabeledField(I18n.trEn("Şirket / Çalışma Alanı Adı *", "Company / Workspace Name *"), companyWorkspaceField);
+            grid.add(compBox, 0, row++, 2, 1);
         }
-        form.add(companyNameRow);
-        form.add(Box.createVerticalStrut(10));
-        form.add(nameRow);
-        form.add(Box.createVerticalStrut(10));
-        form.add(emailRow);
-        form.add(Box.createVerticalStrut(10));
-        form.add(passGrid);
-        form.add(Box.createVerticalStrut(10));
-        form.add(companySettingsRow);
-        form.add(Box.createVerticalGlue());
 
-        JPanel footer = new JPanel(new BorderLayout());
-        footer.setOpaque(false);
+        fullNameField = new TextField();
+        fullNameField.setPromptText(isCompany ? I18n.trEn("Örn: Kaan Coşkun", "e.g. John Doe") : I18n.trEn("Adınız ve Soyadınız", "Your Full Name"));
+        VBox nameBox = createLabeledField(isCompany
+                ? I18n.trEn("Yönetici Adı Soyadı *", "Admin Full Name *")
+                : I18n.trEn("Ad Soyad / Profil Adı *", "Full Name *"), fullNameField);
+        grid.add(nameBox, 0, row++, 2, 1);
 
-        JButton backBtn = new JButton(I18n.t("← Geri (Kullanım Amacı)", "← Back (Purpose)"));
-        backBtn.setFont(ThemePalette.font(Font.BOLD, 12));
-        backBtn.setFocusPainted(false);
-        ThemePalette.styleTintedButton(backBtn, ThemePalette.bgElevated(), ThemePalette.borderSubtle(), ThemePalette.textPrimary(), 10, new Insets(9, 16, 9, 16));
-        backBtn.addActionListener(e -> rootCards.show(rootPanel, "STEP_1"));
+        emailField = new TextField();
+        emailField.setPromptText(isCompany ? "admin@sirket.com" : "isim@mail.com");
+        VBox emailBox = createLabeledField(isCompany
+                ? I18n.trEn("Kurumsal E-posta Adresi *", "Work Email Address *")
+                : I18n.trEn("E-posta Adresi *", "Email Address *"), emailField);
+        grid.add(emailBox, 0, row++, 2, 1);
 
-        JButton nextBtn = new JButton(I18n.t("Devam Et: Sözleşmeler →", "Continue: Legal Agreements →"));
-        nextBtn.setFont(ThemePalette.font(Font.BOLD, 13));
-        nextBtn.setBackground(ThemePalette.PRIMARY);
-        nextBtn.setForeground(Color.WHITE);
-        nextBtn.setFocusPainted(false);
-        nextBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        nextBtn.setBorder(new EmptyBorder(10, 20, 10, 20));
-        nextBtn.addActionListener(e -> validateStep2AndProceed());
+        passwordField = new PasswordField();
+        passwordField.setPromptText(I18n.trEn("En az 4 karakter", "Min 4 characters"));
+        passwordConfirmField = new PasswordField();
+        passwordConfirmField.setPromptText(I18n.trEn("Parolayı tekrar girin", "Repeat password"));
 
-        footer.add(backBtn, BorderLayout.WEST);
-        footer.add(nextBtn, BorderLayout.EAST);
+        grid.add(createLabeledField(I18n.trEn("Parola *", "Password *"), passwordField), 0, row);
+        grid.add(createLabeledField(I18n.trEn("Parola Tekrar *", "Confirm Password *"), passwordConfirmField), 1, row++);
 
-        card.add(header, BorderLayout.NORTH);
-        card.add(form, BorderLayout.CENTER);
-        card.add(footer, BorderLayout.SOUTH);
+        defaultCurrencyCombo = new ComboBox<>();
+        defaultCurrencyCombo.getItems().addAll(Currency.values());
+        defaultCurrencyCombo.setValue(Currency.TRY);
+        defaultCurrencyCombo.setMaxWidth(Double.MAX_VALUE);
 
-        wrapper.add(card, BorderLayout.CENTER);
-        return wrapper;
+        if (isCompany) {
+            grid.add(createLabeledField(I18n.trEn("Varsayılan Para Birimi", "Default Currency"), defaultCurrencyCombo), 0, row++, 2, 1);
+        }
+
+        step2ErrorLabel = new Label();
+        step2ErrorLabel.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + "; -fx-font-weight: bold; -fx-font-size: 12px;");
+        step2ErrorLabel.setVisible(false);
+        step2ErrorLabel.setManaged(false);
+
+        HBox footer = new HBox(12);
+        footer.setAlignment(Pos.CENTER_RIGHT);
+        Button nextBtn = new Button(I18n.trEn("Devam Et: Sözleşme Onayı", "Next: Legal Agreements"),
+                FxIcons.chevronRight(15, Color.WHITE));
+        nextBtn.setContentDisplay(ContentDisplay.RIGHT);
+        nextBtn.getStyleClass().add("btn-primary");
+        FxAnimations.attachButtonMicroInteraction(nextBtn);
+        nextBtn.setOnAction(e -> validateStep2AndProceed());
+        footer.getChildren().add(nextBtn);
+
+        formCard.getChildren().addAll(formTitle, grid, step2ErrorLabel, footer);
+        outer.getChildren().addAll(topNav, formCard);
+
+        contentHolder.getChildren().setAll(outer);
+        FxAnimations.playStepSlide(outer, forward);
+        Platform.runLater(() -> (isCompany ? companyWorkspaceField : fullNameField).requestFocus());
     }
 
-    private void openStep2For(AccountType accountType) {
-        this.selectedAccountType = accountType;
-        boolean isCompany = accountType.isCompany();
-
-        step2BadgeLabel.setText(isCompany
-                ? I18n.t("ADIM 2 / 3  •  ŞİRKET ÇALIŞMA ALANI BİLGİLERİ", "STEP 2 / 3  •  COMPANY WORKSPACE DETAILS")
-                : I18n.t("ADIM 2 / 3  •  KİŞİSEL HESAP BİLGİLERİ", "STEP 2 / 3  •  PERSONAL ACCOUNT DETAILS"));
-        step2TitleLabel.setText(isCompany
-                ? I18n.t("Şirket Hesabınızı Oluşturun", "Create Your Company Account")
-                : I18n.t("Kişisel Hesabınızı Oluşturun", "Create Your Personal Account"));
-
-        companyNameRow.setVisible(isCompany);
-        companySettingsRow.setVisible(isCompany);
-
-        fullNameLabel.setText(isCompany
-                ? I18n.t("Yetkili Ad Soyad *", "Authorized Person Full Name *")
-                : I18n.t("Ad Soyad *", "Full Name *"));
-        emailLabel.setText(isCompany
-                ? I18n.t("Kurumsal E-posta Adresi *", "Corporate Email Address *")
-                : I18n.t("E-posta Adresi *", "Email Address *"));
-
-        rootCards.show(rootPanel, "STEP_2");
+    private VBox createLabeledField(String labelText, Control field) {
+        VBox box = new VBox(5);
+        Label lbl = new Label(labelText);
+        lbl.setStyle("-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: " + ThemePalette.toHex(ThemePalette.textSecondary()) + ";");
+        box.getChildren().addAll(lbl, field);
+        return box;
     }
 
     private void validateStep2AndProceed() {
-        boolean isCompany = selectedAccountType.isCompany();
-        String workspace = companyWorkspaceField.getText().trim();
         String fullName = fullNameField.getText().trim();
         String email = emailField.getText().trim();
-        String pass = new String(passwordField.getPassword());
-        String passConfirm = new String(passwordConfirmField.getPassword());
+        String pwd = passwordField.getText();
+        String pwdConfirm = passwordConfirmField.getText();
+        String compName = companyWorkspaceField.getText().trim();
 
-        if (isCompany && workspace.isEmpty()) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.t("Lütfen Şirket / Çalışma Alanı Adını girin.", "Please enter your Company / Workspace Name."),
-                    I18n.t("Eksik Bilgi", "Missing Information"), JOptionPane.WARNING_MESSAGE);
+        if (selectedAccountType == AccountType.COMPANY && compName.isBlank()) {
+            showStep2Error(I18n.trEn("Lütfen şirket veya çalışma alanı adını girin.", "Please enter a company or workspace name."));
             return;
         }
-        if (fullName.isEmpty()) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.t("Lütfen Ad Soyad alanını doldurun.", "Please enter your full name."),
-                    I18n.t("Eksik Bilgi", "Missing Information"), JOptionPane.WARNING_MESSAGE);
+        if (fullName.isBlank()) {
+            showStep2Error(I18n.trEn("Lütfen adınızı girin.", "Please enter your name."));
             return;
         }
-        if (email.isEmpty() || !email.contains("@")) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.t("Lütfen geçerli bir e-posta adresi girin.", "Please enter a valid email address."),
-                    I18n.t("Geçersiz E-posta", "Invalid Email"), JOptionPane.WARNING_MESSAGE);
+        if (email.isBlank() || !email.contains("@")) {
+            showStep2Error(I18n.trEn("Lütfen geçerli bir e-posta adresi girin.", "Please enter a valid email address."));
             return;
         }
-        if (accountRepository.findByEmail(email).isPresent()) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.t("Bu e-posta adresi ile kayıtlı bir hesap zaten var. Mevcut Hesaba Giriş ekranını kullanabilirsiniz.",
-                           "An account with this email already exists. Please use Sign In."),
-                    I18n.t("E-posta Kayıtlı", "Email Already Registered"), JOptionPane.WARNING_MESSAGE);
+        if (pwd == null || pwd.length() < 4) {
+            showStep2Error(I18n.trEn("Parola en az 4 karakter olmalıdır.", "Password must be at least 4 characters."));
             return;
         }
-        if (pass.length() < 4) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.t("Şifreniz en az 4 karakter olmalıdır.", "Password must be at least 4 characters."),
-                    I18n.t("Geçersiz Şifre", "Invalid Password"), JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        if (!pass.equals(passConfirm)) {
-            JOptionPane.showMessageDialog(this,
-                    I18n.t("Girdiğiniz şifreler birbiriyle eşleşmiyor.", "Passwords do not match."),
-                    I18n.t("Şifre Uyuşmazlığı", "Password Mismatch"), JOptionPane.WARNING_MESSAGE);
+        if (!pwd.equals(pwdConfirm)) {
+            showStep2Error(I18n.trEn("Girilen parolalar birbiriyle eşleşmiyor.", "Passwords do not match."));
             return;
         }
 
-        // Adım 3'ü hazırla: Onay kutuları varsayılan olarak İŞARETSİZ gelir (Düzenleme.md Bölüm 5.2)
-        termsCheckBox.setSelected(false);
-        privacyCheckBox.setSelected(false);
-        companyTermsCheckBox.setSelected(false);
-        optionalUpdatesCheckBox.setSelected(false);
-        companyTermsCard.setVisible(isCompany);
+        showWizardStep3();
+    }
 
-        step3SubtitleLabel.setText(isCompany
-                ? I18n.t("Şirket hesabı oluşturmadan önce zorunlu sözleşmeleri inceleyip onaylamanız gerekmektedir.",
-                         "Please review and accept the mandatory agreements before creating your company workspace.")
-                : I18n.t("Kişisel hesabınızı oluşturmadan önce zorunlu sözleşmeleri inceleyip onaylamanız gerekmektedir.",
-                         "Please review and accept the mandatory agreements before creating your personal account."));
-
-        updateCreateAccountButtonState();
-        rootCards.show(rootPanel, "STEP_3");
+    private void showStep2Error(String msg) {
+        step2ErrorLabel.setText(msg);
+        step2ErrorLabel.setVisible(true);
+        step2ErrorLabel.setManaged(true);
     }
 
     // =========================================================================
-    // ADIM 3: Sözleşmeleri Görüntüleme ve Onaylama (Düzenleme.md Bölüm 5)
+    // 4. HESAP OLUŞTURMA SİHİRBAZI — ADIM 3: SÖZLEŞMELER VE KAYIT TAMAMLAMA
     // =========================================================================
 
-    private JPanel createStep3AgreementsView() {
-        JPanel wrapper = new JPanel(new BorderLayout(0, 14));
-        wrapper.setOpaque(false);
-        wrapper.setBorder(new EmptyBorder(22, 110, 22, 110));
+    private void showWizardStep3() {
+        VBox outer = new VBox(16);
+        outer.setAlignment(Pos.CENTER);
+        outer.setPadding(new Insets(20, 32, 24, 32));
+        outer.setMaxWidth(680);
 
-        JPanel card = new JPanel(new BorderLayout(0, 14));
-        card.setBackground(ThemePalette.bgCard());
-        ThemePalette.styleCard(card, 18, new Insets(22, 26, 22, 26));
+        HBox topNav = new HBox(12);
+        topNav.setAlignment(Pos.CENTER_LEFT);
+        Button backBtn = new Button(I18n.trEn("Bilgilere Dön", "Back to Details"),
+                FxIcons.chevronLeft(15, ThemePalette.fxTextPrimary()));
+        backBtn.getStyleClass().add("btn-secondary");
+        FxAnimations.attachButtonMicroInteraction(backBtn);
+        backBtn.setOnAction(e -> showWizardStep2(false));
 
-        JPanel header = new JPanel(new BorderLayout(0, 4));
-        header.setOpaque(false);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        JLabel stepBadge = new JLabel(I18n.t("ADIM 3 / 3  •  SÖZLEŞMELER VE YASAL ONAYLAR", "STEP 3 / 3  •  LEGAL AGREEMENTS & CONSENT"));
-        stepBadge.setFont(ThemePalette.font(Font.BOLD, 11));
-        stepBadge.setForeground(ThemePalette.PRIMARY);
+        Label stepBadge = new Label(I18n.trEn("Adım 3 / 3 • Sözleşmeler ve Onay", "Step 3 / 3 • Agreements & Consent"));
+        stepBadge.getStyleClass().add("pill-badge-primary");
+        topNav.getChildren().addAll(backBtn, spacer, stepBadge);
 
-        JLabel title = new JLabel(I18n.t("Sözleşmeleri İnceleyin ve Onaylayın", "Review and Accept Legal Agreements"));
-        title.setFont(ThemePalette.font(Font.BOLD, 20));
-        title.setForeground(ThemePalette.textPrimary());
+        VBox card = new VBox(14);
+        card.getStyleClass().add("sg-card");
+        card.setPadding(new Insets(22, 26, 22, 26));
 
-        step3SubtitleLabel = new JLabel();
-        step3SubtitleLabel.setFont(ThemePalette.font(Font.PLAIN, 13));
-        step3SubtitleLabel.setForeground(ThemePalette.textSecondary());
+        Label title = new Label(I18n.trEn("Kullanım Koşulları ve Gizlilik Onayı", "Terms of Use & Privacy Consent"));
+        title.getStyleClass().add("sg-title-lg");
 
-        header.add(stepBadge, BorderLayout.NORTH);
-        header.add(title, BorderLayout.CENTER);
-        header.add(step3SubtitleLabel, BorderLayout.SOUTH);
+        Label sub = new Label(I18n.trEn(
+                "Hesabınızı oluşturmadan önce ilgili sözleşmeleri inceleyip zorunlu onay kutularını işaretleyin.",
+                "Please review the agreements and check the mandatory boxes before creating your account."
+        ));
+        sub.getStyleClass().add("sg-subtitle");
+        sub.setWrapText(true);
 
-        JPanel agreementsList = new JPanel();
-        agreementsList.setOpaque(false);
-        agreementsList.setLayout(new BoxLayout(agreementsList, BoxLayout.Y_AXIS));
+        termsCheckBox = new CheckBox();
+        privacyCheckBox = new CheckBox();
+        companyTermsCheckBox = new CheckBox();
+        optionalUpdatesCheckBox = new CheckBox();
 
-        ContractDocument termsDoc = LegalContractService.getContract(LegalContractService.TERMS_OF_USE);
-        ContractDocument privacyDoc = LegalContractService.getContract(LegalContractService.PRIVACY_POLICY);
-        ContractDocument companyDoc = LegalContractService.getContract(LegalContractService.COMPANY_WORKSPACE_TERMS);
-        ContractDocument optionalDoc = LegalContractService.getContract(LegalContractService.OPTIONAL_PRODUCT_UPDATES);
-
-        termsCheckBox = new JCheckBox(I18n.t(
-                "Kullanım Koşulları'nı okudum ve kabul ediyorum. (Zorunlu)",
-                "I have read and agree to the Terms of Use. (Mandatory)"));
-        JPanel termsCard = createAgreementItemCard(termsDoc, termsCheckBox, true);
-
-        privacyCheckBox = new JCheckBox(I18n.t(
-                "Gizlilik Politikası ve Aydınlatma Metni'ni okudum ve kabul ediyorum. (Zorunlu)",
-                "I have read and agree to the Privacy Policy. (Mandatory)"));
-        JPanel privacyCard = createAgreementItemCard(privacyDoc, privacyCheckBox, true);
-
-        companyTermsCheckBox = new JCheckBox(I18n.t(
-                "Şirket Çalışma Alanı ve Veri Yönetimi Koşulları'nı okudum ve kabul ediyorum. (Zorunlu)",
-                "I have read and agree to the Company Workspace & Data Governance Terms. (Mandatory)"));
-        companyTermsCard = createAgreementItemCard(companyDoc, companyTermsCheckBox, true);
-
-        optionalUpdatesCheckBox = new JCheckBox(I18n.t(
-                "İsteğe Bağlı Ürün Güncellemeleri ve Bilgilendirmeler almayı kabul ediyorum. (İsteğe Bağlı)",
-                "I agree to receive optional product updates and tips. (Optional)"));
-        JPanel optionalCard = createAgreementItemCard(optionalDoc, optionalUpdatesCheckBox, false);
-
-        agreementsList.add(termsCard);
-        agreementsList.add(Box.createVerticalStrut(8));
-        agreementsList.add(privacyCard);
-        agreementsList.add(Box.createVerticalStrut(8));
-        agreementsList.add(companyTermsCard);
-        agreementsList.add(Box.createVerticalStrut(8));
-        agreementsList.add(optionalCard);
-
-        JScrollPane scrollPane = new JScrollPane(agreementsList);
-        scrollPane.setBorder(null);
-        scrollPane.setOpaque(false);
-        scrollPane.getViewport().setOpaque(false);
-
-        JPanel footer = new JPanel(new BorderLayout());
-        footer.setOpaque(false);
-
-        JButton backBtn = new JButton(I18n.t("← Geri (Hesap Bilgileri)", "← Back (Account Info)"));
-        backBtn.setFont(ThemePalette.font(Font.BOLD, 12));
-        backBtn.setFocusPainted(false);
-        ThemePalette.styleTintedButton(backBtn, ThemePalette.bgElevated(), ThemePalette.borderSubtle(), ThemePalette.textPrimary(), 10, new Insets(9, 16, 9, 16));
-        backBtn.addActionListener(e -> rootCards.show(rootPanel, "STEP_2"));
-
-        createAccountBtn = new JButton(I18n.t("Hesabı Oluştur ve Başla", "Create Account & Start"));
-        createAccountBtn.setFont(ThemePalette.font(Font.BOLD, 13));
-        createAccountBtn.setBackground(ThemePalette.SUCCESS);
-        createAccountBtn.setForeground(Color.WHITE);
-        createAccountBtn.setFocusPainted(false);
-        createAccountBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        createAccountBtn.setBorder(new EmptyBorder(10, 22, 10, 22));
-        createAccountBtn.setEnabled(false);
-        createAccountBtn.addActionListener(e -> completeAccountRegistration());
-
-        footer.add(backBtn, BorderLayout.WEST);
-        footer.add(createAccountBtn, BorderLayout.EAST);
-
-        card.add(header, BorderLayout.NORTH);
-        card.add(scrollPane, BorderLayout.CENTER);
-        card.add(footer, BorderLayout.SOUTH);
-
-        wrapper.add(card, BorderLayout.CENTER);
-        return wrapper;
-    }
-
-    private JPanel createAgreementItemCard(ContractDocument doc, JCheckBox checkBox, boolean mandatory) {
-        JPanel item = new JPanel(new BorderLayout(12, 4));
-        item.setBackground(ThemePalette.bgElevated());
-        ThemePalette.styleElevatedCard(item, 12, new Insets(10, 14, 10, 14));
-
-        checkBox.setOpaque(false);
-        checkBox.setSelected(false); // Varsayılan olarak işaretsiz
-        checkBox.setFont(ThemePalette.font(Font.BOLD, 12));
-        checkBox.setForeground(ThemePalette.textPrimary());
-        checkBox.addActionListener(e -> updateCreateAccountButtonState());
-
-        JLabel summary = new JLabel("   " + doc.getSummary() + "  (" + doc.getVersion() + ")");
-        summary.setFont(ThemePalette.font(Font.PLAIN, 11));
-        summary.setForeground(ThemePalette.textSecondary());
-
-        JPanel left = new JPanel(new BorderLayout(0, 2));
-        left.setOpaque(false);
-        left.add(checkBox, BorderLayout.NORTH);
-        left.add(summary, BorderLayout.SOUTH);
-
-        JButton readBtn = new JButton(I18n.t("Sözleşmeyi Oku", "Read Full Text"));
-        readBtn.setFont(ThemePalette.font(Font.BOLD, 11));
-        readBtn.setFocusPainted(false);
-        readBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        ThemePalette.styleTintedButton(readBtn,
-                mandatory ? ThemePalette.primarySoft() : ThemePalette.bgCard(),
-                mandatory ? ThemePalette.primaryBorder() : ThemePalette.borderSubtle(),
-                mandatory ? ThemePalette.PRIMARY : ThemePalette.textSecondary(),
-                8, new Insets(6, 12, 6, 12));
-        readBtn.addActionListener(e -> {
-            ContractViewerDialog dialog = new ContractViewerDialog(this, doc, () -> {
-                checkBox.setSelected(true);
-                updateCreateAccountButtonState();
-            });
-            dialog.setVisible(true);
-        });
-
-        item.add(left, BorderLayout.CENTER);
-        item.add(readBtn, BorderLayout.EAST);
-        return item;
-    }
-
-    private void updateCreateAccountButtonState() {
-        boolean termsOk = termsCheckBox != null && termsCheckBox.isSelected();
-        boolean privacyOk = privacyCheckBox != null && privacyCheckBox.isSelected();
-        boolean companyOk = !selectedAccountType.isCompany()
-                || (companyTermsCheckBox != null && companyTermsCheckBox.isSelected());
-
-        boolean allMandatoryAccepted = termsOk && privacyOk && companyOk;
-        if (createAccountBtn != null) {
-            createAccountBtn.setEnabled(allMandatoryAccepted);
+        VBox agreementsList = new VBox(10);
+        agreementsList.getChildren().add(createAgreementRow(LegalContractService.getTermsOfUse(), termsCheckBox));
+        agreementsList.getChildren().add(createAgreementRow(LegalContractService.getPrivacyPolicy(), privacyCheckBox));
+        if (selectedAccountType == AccountType.COMPANY) {
+            agreementsList.getChildren().add(createAgreementRow(LegalContractService.getCompanyWorkspaceTerms(), companyTermsCheckBox));
         }
+        agreementsList.getChildren().add(createAgreementRow(LegalContractService.getOptionalNoticeConsent(), optionalUpdatesCheckBox));
+
+        step3ErrorLabel = new Label();
+        step3ErrorLabel.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + "; -fx-font-weight: bold; -fx-font-size: 12px;");
+        step3ErrorLabel.setVisible(false);
+        step3ErrorLabel.setManaged(false);
+
+        createAccountBtn = new Button(I18n.trEn("Hesabı Oluştur ve Başla", "Create Account & Start"),
+                FxIcons.check(16, Color.WHITE));
+        createAccountBtn.getStyleClass().add("btn-primary");
+        FxAnimations.attachButtonMicroInteraction(createAccountBtn);
+        createAccountBtn.setOnAction(e -> completeRegistration());
+
+        updateCreateButtonState();
+
+        HBox footer = new HBox(12);
+        footer.setAlignment(Pos.CENTER_RIGHT);
+        footer.getChildren().add(createAccountBtn);
+
+        card.getChildren().addAll(title, sub, agreementsList, step3ErrorLabel, footer);
+        outer.getChildren().addAll(topNav, card);
+
+        contentHolder.getChildren().setAll(outer);
+        FxAnimations.playStepSlide(outer, true);
     }
 
-    private void completeAccountRegistration() {
-        boolean isCompany = selectedAccountType.isCompany();
-        String fullName = fullNameField.getText().trim();
-        String email = emailField.getText().trim();
-        String pass = new String(passwordField.getPassword());
-        String workspaceName = isCompany
-                ? companyWorkspaceField.getText().trim()
-                : fullName + " — " + I18n.t("Kişisel Alan", "Personal Space");
-        String defaultCurrency = isCompany && defaultCurrencyCombo.getSelectedItem() != null
-                ? ((Currency) defaultCurrencyCombo.getSelectedItem()).name()
-                : "TRY";
-        String timezone = isCompany && timezoneCombo.getSelectedItem() != null
-                ? timezoneCombo.getSelectedItem().toString()
-                : "Europe/Istanbul";
+    private HBox createAgreementRow(ContractDocument doc, CheckBox checkBox) {
+        HBox row = new HBox(12);
+        row.getStyleClass().add("sg-card-elevated");
+        row.setPadding(new Insets(12, 16, 12, 16));
+        row.setAlignment(Pos.CENTER_LEFT);
 
-        List<AgreementAcceptance> acceptances = new ArrayList<>();
-        acceptances.add(new AgreementAcceptance(
-                null,
-                LegalContractService.TERMS_OF_USE,
-                LegalContractService.CURRENT_VERSION,
-                termsCheckBox.isSelected()
-        ));
-        acceptances.add(new AgreementAcceptance(
-                null,
-                LegalContractService.PRIVACY_POLICY,
-                LegalContractService.CURRENT_VERSION,
-                privacyCheckBox.isSelected()
-        ));
-        if (isCompany) {
-            acceptances.add(new AgreementAcceptance(
-                    null,
-                    LegalContractService.COMPANY_WORKSPACE_TERMS,
-                    LegalContractService.CURRENT_VERSION,
-                    companyTermsCheckBox.isSelected()
-            ));
+        checkBox.setText(doc.title() + (doc.mandatory()
+                ? I18n.trEn(" (Zorunlu)", " (Mandatory)")
+                : I18n.trEn(" (İsteğe Bağlı)", " (Optional)")));
+        checkBox.setStyle("-fx-font-weight: bold;");
+        checkBox.selectedProperty().addListener((obs, oldV, newV) -> updateCreateButtonState());
+
+        VBox textCol = new VBox(3);
+        Label sumLbl = new Label(doc.shortSummary());
+        sumLbl.getStyleClass().add("sg-muted");
+        sumLbl.setWrapText(true);
+        textCol.getChildren().addAll(checkBox, sumLbl);
+        HBox.setHgrow(textCol, Priority.ALWAYS);
+
+        Button readBtn = new Button(I18n.trEn("Metni Oku", "Read Full Text"));
+        readBtn.getStyleClass().add("btn-tinted-primary");
+        FxAnimations.attachButtonMicroInteraction(readBtn);
+        readBtn.setOnAction(e -> ContractViewerDialog.showFx(stage, doc, null, () -> {
+            checkBox.setSelected(true);
+            updateCreateButtonState();
+        }));
+
+        row.getChildren().addAll(textCol, readBtn);
+        return row;
+    }
+
+    private void updateCreateButtonState() {
+        if (createAccountBtn == null) return;
+        boolean ok = termsCheckBox.isSelected() && privacyCheckBox.isSelected();
+        if (selectedAccountType == AccountType.COMPANY) {
+            ok = ok && companyTermsCheckBox.isSelected();
         }
-        acceptances.add(new AgreementAcceptance(
-                null,
-                LegalContractService.OPTIONAL_PRODUCT_UPDATES,
-                LegalContractService.CURRENT_VERSION,
-                optionalUpdatesCheckBox.isSelected()
-        ));
+        createAccountBtn.setDisable(!ok);
+    }
 
+    private void completeRegistration() {
         try {
+            List<AgreementAcceptance> acceptances = new ArrayList<>();
+            acceptances.add(new AgreementAcceptance(null, LegalContractService.TERMS_OF_USE, LegalContractService.CURRENT_VERSION, termsCheckBox.isSelected()));
+            acceptances.add(new AgreementAcceptance(null, LegalContractService.PRIVACY_POLICY, LegalContractService.CURRENT_VERSION, privacyCheckBox.isSelected()));
+            if (selectedAccountType == AccountType.COMPANY) {
+                acceptances.add(new AgreementAcceptance(null, LegalContractService.COMPANY_WORKSPACE_TERMS, LegalContractService.CURRENT_VERSION, companyTermsCheckBox.isSelected()));
+            }
+            acceptances.add(new AgreementAcceptance(null, LegalContractService.OPTIONAL_PRODUCT_UPDATES, LegalContractService.CURRENT_VERSION, optionalUpdatesCheckBox.isSelected()));
+
+            String fullName = fullNameField.getText().trim();
+            String email = emailField.getText().trim();
+            String pwd = passwordField.getText();
+            String workspaceName = selectedAccountType == AccountType.COMPANY
+                    ? companyWorkspaceField.getText().trim()
+                    : fullName + " — " + I18n.trEn("Bireysel", "Personal");
+            Currency curr = defaultCurrencyCombo != null && defaultCurrencyCombo.getValue() != null
+                    ? defaultCurrencyCombo.getValue()
+                    : Currency.TRY;
+
             UserAccount created = accountRepository.registerAccount(
                     selectedAccountType,
                     fullName,
                     email,
-                    pass,
+                    pwd,
                     workspaceName,
-                    defaultCurrency,
-                    timezone,
+                    curr.name(),
+                    "Europe/Istanbul",
                     acceptances
             );
+
             AppConfigManager.getInstance().setActiveAccountId(created.getId());
-            dispose();
-            onAuthenticated.accept(created);
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this,
-                    ex.getMessage(),
-                    I18n.t("Hesap Oluşturulamadı", "Account Creation Failed"),
-                    JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    // =========================================================================
-    // MEVCUT HESABA GİRİŞ / ÇALIŞMA ALANI SEÇİMİ EKRANI
-    // =========================================================================
-
-    private JPanel createLoginView() {
-        JPanel wrapper = new JPanel(new BorderLayout(0, 16));
-        wrapper.setOpaque(false);
-        wrapper.setBorder(new EmptyBorder(40, 180, 40, 180));
-
-        JPanel card = new JPanel(new BorderLayout(0, 18));
-        card.setBackground(ThemePalette.bgCard());
-        ThemePalette.styleCard(card, 18, new Insets(28, 32, 28, 32));
-
-        JPanel header = new JPanel(new BorderLayout(0, 6));
-        header.setOpaque(false);
-        JLabel badge = new JLabel(I18n.t("MEVCUT HESAP / ÇALIŞMA ALANI", "EXISTING ACCOUNT / WORKSPACE"));
-        badge.setFont(ThemePalette.font(Font.BOLD, 11));
-        badge.setForeground(ThemePalette.PRIMARY);
-
-        JLabel title = new JLabel(I18n.t("Hesabınıza Giriş Yapın", "Sign In to Your Account"));
-        title.setFont(ThemePalette.font(Font.BOLD, 22));
-        title.setForeground(ThemePalette.textPrimary());
-
-        JLabel sub = new JLabel(I18n.t(
-                "Bu cihazdaki kayıtlı çalışma alanlarından birini seçin veya e-posta ve şifrenizi girin.",
-                "Select one of the saved workspaces on this device or enter your email and password."));
-        sub.setFont(ThemePalette.font(Font.PLAIN, 13));
-        sub.setForeground(ThemePalette.textSecondary());
-
-        header.add(badge, BorderLayout.NORTH);
-        header.add(title, BorderLayout.CENTER);
-        header.add(sub, BorderLayout.SOUTH);
-
-        JPanel form = new JPanel();
-        form.setOpaque(false);
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-
-        savedAccountsCombo = new JComboBox<>();
-        savedAccountsCombo.addActionListener(e -> {
-            UserAccountItem selected = (UserAccountItem) savedAccountsCombo.getSelectedItem();
-            if (selected != null && selected.account != null) {
-                loginEmailField.setText(selected.account.getEmail());
+            if (stage != null) {
+                stage.hide();
+                stage.close();
             }
-        });
-
-        loginEmailField = new JTextField();
-        loginPasswordField = new JPasswordField();
-
-        form.add(createLabeledFieldRow(
-                I18n.t("Kayıtlı Çalışma Alanları (Hızlı Seçim)", "Saved Workspaces (Quick Select)"),
-                savedAccountsCombo, null));
-        form.add(Box.createVerticalStrut(12));
-        form.add(createLabeledFieldRow(I18n.t("E-posta Adresi", "Email Address"), loginEmailField, null));
-        form.add(Box.createVerticalStrut(12));
-        form.add(createLabeledFieldRow(
-                I18n.t("Şifre (Varsayılan yerel çalışma alanı için: subguard)", "Password (Default local workspace: subguard)"),
-                loginPasswordField, null));
-        form.add(Box.createVerticalGlue());
-
-        JPanel footer = new JPanel(new BorderLayout());
-        footer.setOpaque(false);
-
-        JButton backBtn = new JButton(I18n.t("← Yeni Hesap Oluştur", "← Create New Account"));
-        backBtn.setFont(ThemePalette.font(Font.BOLD, 12));
-        backBtn.setFocusPainted(false);
-        ThemePalette.styleTintedButton(backBtn, ThemePalette.bgElevated(), ThemePalette.borderSubtle(), ThemePalette.textPrimary(), 10, new Insets(9, 16, 9, 16));
-        backBtn.addActionListener(e -> rootCards.show(rootPanel, "STEP_1"));
-
-        JButton signInBtn = new JButton(I18n.t("Giriş Yap →", "Sign In →"));
-        signInBtn.setFont(ThemePalette.font(Font.BOLD, 13));
-        signInBtn.setBackground(ThemePalette.PRIMARY);
-        signInBtn.setForeground(Color.WHITE);
-        signInBtn.setFocusPainted(false);
-        signInBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        signInBtn.setBorder(new EmptyBorder(10, 22, 10, 22));
-        signInBtn.addActionListener(e -> performLogin());
-
-        footer.add(backBtn, BorderLayout.WEST);
-        footer.add(signInBtn, BorderLayout.EAST);
-
-        card.add(header, BorderLayout.NORTH);
-        card.add(form, BorderLayout.CENTER);
-        card.add(footer, BorderLayout.SOUTH);
-
-        wrapper.add(card, BorderLayout.CENTER);
-        refreshSavedAccountsCombo();
-        return wrapper;
-    }
-
-    private void refreshSavedAccountsCombo() {
-        if (savedAccountsCombo == null) return;
-        savedAccountsCombo.removeAllItems();
-        List<UserAccount> accounts = accountRepository.findAllAccounts();
-        for (UserAccount acc : accounts) {
-            savedAccountsCombo.addItem(new UserAccountItem(acc));
-        }
-        if (!accounts.isEmpty() && loginEmailField != null) {
-            loginEmailField.setText(accounts.get(0).getEmail());
-        }
-    }
-
-    private void performLogin() {
-        String email = loginEmailField.getText().trim();
-        String pass = new String(loginPasswordField.getPassword());
-
-        accountRepository.authenticate(email, pass).ifPresentOrElse(account -> {
-            AppConfigManager.getInstance().setActiveAccountId(account.getId());
-            dispose();
-            onAuthenticated.accept(account);
-        }, () -> JOptionPane.showMessageDialog(this,
-                I18n.t("E-posta adresi veya şifre hatalı.", "Invalid email address or password."),
-                I18n.t("Giriş Başarısız", "Sign In Failed"),
-                JOptionPane.ERROR_MESSAGE));
-    }
-
-    private JPanel createLabeledFieldRow(String labelText, JComponent field, String placeholderTooltip) {
-        JLabel lbl = new JLabel(labelText);
-        if (placeholderTooltip != null && field instanceof JTextField) {
-            field.setToolTipText(placeholderTooltip);
-        }
-        return createCustomLabeledFieldRow(lbl, field);
-    }
-
-    private JPanel createCustomLabeledFieldRow(JLabel lbl, JComponent field) {
-        JPanel row = new JPanel(new BorderLayout(0, 4));
-        row.setOpaque(false);
-        lbl.setFont(ThemePalette.font(Font.BOLD, 12));
-        lbl.setForeground(ThemePalette.textSecondary());
-        field.setFont(ThemePalette.font(Font.PLAIN, 13));
-        row.add(lbl, BorderLayout.NORTH);
-        row.add(field, BorderLayout.CENTER);
-        row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
-        return row;
-    }
-
-    private static class UserAccountItem {
-        final UserAccount account;
-
-        UserAccountItem(UserAccount account) {
-            this.account = account;
-        }
-
-        @Override
-        public String toString() {
-            String badge = account.isCompanyMode()
-                    ? I18n.t("[Şirket]", "[Company]")
-                    : I18n.t("[Kişisel]", "[Personal]");
-            return badge + " " + account.getWorkspaceName() + " — " + account.getEmail();
+            closeAllWelcomeStages();
+            if (onAuthenticated != null) {
+                Platform.runLater(() -> onAuthenticated.accept(created));
+            }
+        } catch (Exception ex) {
+            step3ErrorLabel.setText(ex.getMessage());
+            step3ErrorLabel.setVisible(true);
+            step3ErrorLabel.setManaged(true);
         }
     }
 }

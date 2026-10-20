@@ -258,8 +258,21 @@ class AccountAndWorkspaceFlowTest {
         String originalTheme = config.getThemeMode();
 
         try {
-            config.setLanguageCode("en");
-            assertEquals("en", config.getLanguageCode());
+            for (String code : List.of("tr", "en", "de", "fr", "es", "ru")) {
+                config.setLanguageCode(code);
+                assertEquals(code, config.getLanguageCode());
+                assertNotNull(Category.STREAMING.getDisplayName());
+                assertFalse(Category.STREAMING.getDisplayName().isBlank());
+                assertNotNull(BillingCycle.MONTHLY.toString());
+                assertNotNull(Currency.USD.getDescription());
+                assertNotNull(com.subguard.util.I18n.trEn("Abonelik Ekle", "Add Subscription"));
+            }
+
+            config.setLanguageCode("de");
+            assertEquals("Neues Abo hinzufügen", com.subguard.util.I18n.trEn("Abonelik Ekle", "Add Subscription"));
+
+            config.setLanguageCode("ru");
+            assertEquals("Добавить подписку", com.subguard.util.I18n.trEn("Abonelik Ekle", "Add Subscription"));
 
             config.setThemeMode("LIGHT");
             assertEquals("LIGHT", config.getThemeMode());

@@ -1,20 +1,32 @@
 package com.subguard.model;
 
+import com.subguard.util.I18n;
+
 /**
  * Desteklenen para birimlerini ve sembollerini tutan Enum sınıfı.
  */
 public enum Currency {
-    TRY("₺", "Türk Lirası"),
-    USD("$", "ABD Doları"),
-    EUR("€", "Euro"),
-    GBP("£", "İngiliz Sterlini");
+    TRY("₺", "Türk Lirası", "Turkish Lira"),
+    USD("$", "ABD Doları", "US Dollar"),
+    EUR("€", "Euro", "Euro"),
+    GBP("£", "İngiliz Sterlini", "British Pound"),
+    CHF("CHF", "İsviçre Frangı", "Swiss Franc"),
+    CAD("C$", "Kanada Doları", "Canadian Dollar"),
+    AUD("A$", "Avustralya Doları", "Australian Dollar"),
+    JPY("¥", "Japon Yeni", "Japanese Yen"),
+    CNY("¥", "Çin Yuanı", "Chinese Yuan"),
+    SAR("﷼", "Suudi Arabistan Riyali", "Saudi Riyal"),
+    SEK("kr", "İsveç Kronu", "Swedish Krona"),
+    RUB("₽", "Rus Rublesi", "Russian Ruble");
 
     private final String symbol;
-    private final String description;
+    private final String trDescription;
+    private final String enDescription;
 
-    Currency(String symbol, String description) {
+    Currency(String symbol, String trDescription, String enDescription) {
         this.symbol = symbol;
-        this.description = description;
+        this.trDescription = trDescription;
+        this.enDescription = enDescription;
     }
 
     public String getSymbol() {
@@ -22,6 +34,6 @@ public enum Currency {
     }
 
     public String getDescription() {
-        return description;
+        return I18n.trEn(trDescription, enDescription);
     }
 }

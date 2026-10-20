@@ -122,4 +122,85 @@ class InvoiceScannerTest {
         assertTrue(found.stream().anyMatch(s -> s.serviceName().equals("Amazon Prime")));
         assertTrue(found.stream().anyMatch(s -> s.serviceName().equals("Coursera") && s.cycle() == BillingCycle.ANNUAL));
     }
+
+    @Test
+    @DisplayName("Google Play / Google AI Pro HTML sipariş e-postaları (0,00 TL vergi/indirim satırı ve &nbsp; / &#8378; içerse bile) doğru ayrıştırılmalı")
+    void shouldParseGoogleProPlayReceiptWithHtmlEntitiesAndZeroTaxLine() {
+        String htmlBody = """
+                <html><head><style>.price { font-size: 14.00px; }</style></head>
+                <body>
+                <div>Google Play'den yaptığınız satın alma işlemi</div>
+                <table>
+                  <tr><td>Ürün</td><td>Google One (Google AI Pro 2 TB)</td></tr>
+                  <tr><td>İndirim / Vergi</td><td>&#8378;&nbsp;0,00</td></tr>
+                  <tr><td>Toplam</td><td>&#8378;\u00A0719,99/ay</td></tr>
+                </table>
+                </body></html>
+                """;
+        String cleanedBody = InvoiceTextParser.cleanHtmlToText(htmlBody);
+        Optional<DetectedSubscription> detected = InvoiceTextParser.parse(
+                "Google Play <googleplay-noreply@google.com>",
+                "Google Play siparişiniz (28 Eyl 2026)",
+                cleanedBody,
+                LocalDate.of(2026, 9, 28),
+                "kullanici@gmail.com",
+                "Gmail: msg-google-pro"
+        );
+
+        assertTrue(detected.isPresent(), "Google AI Pro sipariş e-postası yakalanmalı");
+        assertEquals("Google AI Pro", detected.get().serviceName());
+        assertEquals(new BigDecimal("719.99"), detected.get().amount());
+        assertEquals(Currency.TRY, detected.get().currency());
+        assertEquals(BillingCycle.MONTHLY, detected.get().cycle());
+    }
+
+    @Test
+    @DisplayName("Şirket planı (COMPANY) şablonlarında hiçbir öğrenci planı yer almamalı")
+    void companyPresetsShouldNeverContainStudentPlans() {
+        var companyPresets = com.subguard.service.ServiceTemplateCatalog.getPresetsForAccountType(
+                com.subguard.model.AccountType.COMPANY
+        );
+        assertFalse(companyPresets.isEmpty());
+        assertTrue(companyPresets.stream().noneMatch(p ->
+                p.getFullTitle().toLowerCase().contains("öğrenci")
+                        || p.getFullTitle().toLowerCase().contains("ogrenci")
+                        || p.getFullTitle().toLowerCase().contains("student")
+        ), "Şirket planında öğrenci şablonu bulunmamalı");
+    }
+
+    @Test
+    @DisplayName("Uber, BKM Express, kargo/alışveriş fişleri ve indirim/kampanya reklamları kesin olarak elenmeli")
+    void shouldFilterOutAdsPromosAndNonSubscriptionReceipts() {
+        // 1. Uber yolculuk makbuzu elenmeli
+        assertTrue(InvoiceTextParser.parse(
+                "Uber Receipts <noreply@uber.com>",
+                "Uber yolculuk makbuzunuz",
+                "Toplam ödeme: 30,00 TL",
+                LocalDate.now(), "test@gmail.com", "Gmail: 1"
+        ).isEmpty(), "Uber makbuzu abonelik değildir, elenmeli");
+
+        // 2. BKM Express tek seferlik ödeme bildirimi elenmeli
+        assertTrue(InvoiceTextParser.parse(
+                "BKM Express <bilgi@bkmexpress.com.tr>",
+                "BKM Express ödeme makbuzunuz",
+                "İşlem tutarı: 275,00 TL",
+                LocalDate.now(), "test@gmail.com", "Gmail: 2"
+        ).isEmpty(), "BKM Express işlemi abonelik değildir, elenmeli");
+
+        // 3. Bilinen bir servisten gelse bile indirim/reklam/kampanya e-postası elenmeli
+        assertTrue(InvoiceTextParser.parse(
+                "Netflix <info@mailer.netflix.com>",
+                "Netflix'te %50 indirim fırsatı! Hemen geri dönün",
+                "Aylık abonelik şimdi sadece 119,99 TL!",
+                LocalDate.now(), "test@gmail.com", "Gmail: 3"
+        ).isEmpty(), "Reklam ve kampanya mailleri elenmeli");
+
+        // 4. Alt bilgisinde YouTube / Google Play linki olan normal alışveriş faturası elenmeli
+        assertTrue(InvoiceTextParser.parse(
+                "X Mağazası <fatura@xmagaza.com>",
+                "Alışveriş faturanız hazır",
+                "Sipariş tutarı: 450,00 TL. Bizi YouTube'da takip edin: https://youtube.com/xmagaza Google Play'den indirin",
+                LocalDate.now(), "test@gmail.com", "Gmail: 4"
+        ).isEmpty(), "Altbilgideki sosyal medya linkleri yüzünden sahte abonelik üretilmemeli");
+    }
 }

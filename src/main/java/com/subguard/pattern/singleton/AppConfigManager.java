@@ -160,7 +160,14 @@ public final class AppConfigManager {
     }
 
     public void setLanguageCode(String langCode) {
-        String normalized = "en".equalsIgnoreCase(langCode) ? "en" : "tr";
+        if (langCode == null || langCode.isBlank()) {
+            langCode = "tr";
+        }
+        String lc = langCode.trim().toLowerCase(java.util.Locale.ROOT);
+        String normalized = switch (lc) {
+            case "en", "de", "fr", "es", "ru" -> lc;
+            default -> "tr";
+        };
         properties.setProperty("ui.language", normalized);
         saveConfig();
     }

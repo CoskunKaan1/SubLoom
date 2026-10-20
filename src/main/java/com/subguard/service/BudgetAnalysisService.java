@@ -399,25 +399,39 @@ public class BudgetAnalysisService {
 
     public List<FinancialRecord> searchRecords(String keyword, Category categoryFilter, String statusFilter) {
         String query = (keyword == null) ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+        String allLabel = com.subguard.util.I18n.t("filter.all.statuses", "Tümü");
+        String activeLabel = com.subguard.util.I18n.t("status.active", "Aktif");
+        String pausedLabel = com.subguard.util.I18n.t("status.paused", "Pasif");
+        String cancelLabel = com.subguard.util.I18n.t("status.cancel.planned", "İptal Planlandı");
+        String oneTimeLabel = com.subguard.util.I18n.t("status.onetime", "Tek Seferlik");
+
         return repository.findAll().stream()
                 .filter(record -> categoryFilter == null || record.getCategory() == categoryFilter)
                 .filter(record -> {
                     if (statusFilter == null || statusFilter.isBlank()
+                            || statusFilter.equalsIgnoreCase(allLabel)
                             || "TÜMÜ".equalsIgnoreCase(statusFilter)
                             || "ALL".equalsIgnoreCase(statusFilter)) {
                         return true;
                     }
-                    if ("AKTİF".equalsIgnoreCase(statusFilter) || "ACTIVE".equalsIgnoreCase(statusFilter)) {
+                    if (statusFilter.equalsIgnoreCase(activeLabel)
+                            || "AKTİF".equalsIgnoreCase(statusFilter)
+                            || "ACTIVE".equalsIgnoreCase(statusFilter)) {
                         return (record instanceof Subscription sub) && sub.isActive();
                     }
-                    if ("PASİF".equalsIgnoreCase(statusFilter) || "PAUSED".equalsIgnoreCase(statusFilter)) {
+                    if (statusFilter.equalsIgnoreCase(pausedLabel)
+                            || "PASİF".equalsIgnoreCase(statusFilter)
+                            || "PAUSED".equalsIgnoreCase(statusFilter)) {
                         return (record instanceof Subscription sub) && !sub.isActive();
                     }
-                    if (statusFilter.toUpperCase(Locale.ROOT).contains("İPTAL")
+                    if (statusFilter.equalsIgnoreCase(cancelLabel)
+                            || statusFilter.toUpperCase(Locale.ROOT).contains("İPTAL")
                             || statusFilter.toUpperCase(Locale.ROOT).contains("CANCEL")) {
                         return (record instanceof Subscription sub) && sub.isCancellationPlanned();
                     }
-                    if ("TEK SEFERLİK".equalsIgnoreCase(statusFilter) || "ONE-TIME".equalsIgnoreCase(statusFilter)) {
+                    if (statusFilter.equalsIgnoreCase(oneTimeLabel)
+                            || "TEK SEFERLİK".equalsIgnoreCase(statusFilter)
+                            || "ONE-TIME".equalsIgnoreCase(statusFilter)) {
                         return record instanceof OneTimeExpense;
                     }
                     return true;
@@ -438,6 +452,29 @@ public class BudgetAnalysisService {
                     return titleMatch || deptMatch || emailOrVendorMatch;
                 })
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Şirket çalışma alanında önceki sürümlerden kalmış olabilecek öğrenci ("Öğrenci" / "ogrenci@")
+     * kayıtlarını kurumsal kayıtlara dönüştürür veya temizler.
+     */
+    public void sanitizeCompanyStudentRecords(String companyFallbackEmail) {
+        String cleanEmail = (companyFallbackEmail == null || companyFallbackEmail.isBlank())
+                ? "finans@sirket.com" : companyFallbackEmail;
+        for (FinancialRecord record : new ArrayList<>(repository.findAll())) {
+            String titleLower = record.getTitle() == null ? "" : record.getTitle().toLowerCase(Locale.ROOT);
+            if (titleLower.contains("öğrenci") || titleLower.contains("ogrenci") || titleLower.contains("student")) {
+                repository.deleteById(record.getId());
+                continue;
+            }
+            if (record instanceof Subscription sub && sub.getAssociatedEmail() != null) {
+                String mailLower = sub.getAssociatedEmail().toLowerCase(Locale.ROOT);
+                if (mailLower.contains("ogrenci@") || mailLower.contains("marmara.edu")) {
+                    sub.setAssociatedEmail(cleanEmail);
+                    repository.save(sub);
+                }
+            }
+        }
     }
 
     public List<FinancialRecord> getAllRecords() {

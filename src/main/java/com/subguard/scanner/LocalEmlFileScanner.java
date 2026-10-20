@@ -125,29 +125,30 @@ public class LocalEmlFileScanner implements InvoiceScanner {
         return sb.toString();
     }
 
-    /** Basit multipart desteği: ilk text/plain (yoksa text/html) bölümünü döndürür. */
+    /** Multipart desteği: hem text/plain hem text/html bölümlerini birleştirip temiz metin olarak döndürür. */
     private String extractPlainBody(Map<String, String> headers, String body) {
         String contentType = headers.getOrDefault("content-type", "text/plain");
         Matcher bm = Pattern.compile("boundary=\"?([^\";]+)\"?", Pattern.CASE_INSENSITIVE).matcher(contentType);
         if (contentType.toLowerCase(Locale.ROOT).startsWith("multipart") && bm.find()) {
             String boundary = "--" + bm.group(1);
-            String htmlFallback = null;
+            StringBuilder combined = new StringBuilder();
             for (String part : body.split(Pattern.quote(boundary))) {
                 int sep = part.indexOf("\n\n");
                 if (sep < 0) continue;
                 Map<String, String> ph = parseHeaders(part.substring(0, sep).trim());
                 String pType = ph.getOrDefault("content-type", "text/plain").toLowerCase(Locale.ROOT);
                 String decoded = decodeTransfer(ph, part.substring(sep + 2));
-                if (pType.startsWith("text/plain")) return decoded;
-                if (pType.startsWith("text/html") && htmlFallback == null) {
-                    htmlFallback = decoded.replaceAll("<[^>]+>", " ");
+                if (pType.startsWith("text/plain")) {
+                    combined.append(decoded).append('\n');
+                } else if (pType.startsWith("text/html")) {
+                    combined.append(InvoiceTextParser.cleanHtmlToText(decoded)).append('\n');
                 }
             }
-            return htmlFallback == null ? "" : htmlFallback;
+            return combined.toString();
         }
         String decoded = decodeTransfer(headers, body);
         return contentType.toLowerCase(Locale.ROOT).startsWith("text/html")
-                ? decoded.replaceAll("<[^>]+>", " ") : decoded;
+                ? InvoiceTextParser.cleanHtmlToText(decoded) : decoded;
     }
 
     private static String decodeTransfer(Map<String, String> headers, String content) {

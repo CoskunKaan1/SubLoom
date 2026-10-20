@@ -44,8 +44,15 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
     private static final JsonFactory JSON_FACTORY = GsonFactory.getDefaultInstance();
     private static final List<String> SCOPES = List.of(GmailScopes.GMAIL_READONLY);
     private static final String DEFAULT_QUERY =
-            "newer_than:180d (subject:fatura OR subject:makbuz OR subject:ödeme OR subject:abonelik "
-                    + "OR subject:receipt OR subject:invoice OR subject:payment OR subject:subscription)";
+            "newer_than:365d -category:promotions -category:social -category:forums ("
+                    + "fatura OR faturanız OR makbuz OR makbuzunuz OR \"ödeme onayı\" OR \"ödeme makbuzu\" "
+                    + "OR receipt OR invoice "
+                    + "OR \"Google Play siparişiniz\" OR \"Google One\" OR \"Google AI\" OR \"Gemini\" "
+                    + "OR from:googleplay-noreply@google.com OR from:payments-noreply@google.com "
+                    + "OR from:googleone-noreply@google.com OR from:no_reply@email.apple.com"
+                    + ")";
+
+    private static final Map<String, Message> MESSAGE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private final Path clientSecretFile;
     private final Path tokenStoreDir;
@@ -74,6 +81,7 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
 
     /** Kayıtlı Google token'ını siler (Hesaptan Çıkış / farklı hesapla bağlanma). */
     public void signOut() throws IOException {
+        MESSAGE_CACHE.clear();
         Path stored = tokenStoreDir.resolve("StoredCredential");
         Files.deleteIfExists(stored);
     }
@@ -81,10 +89,8 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
     private Credential authorize(NetHttpTransport transport) throws IOException, InvoiceScanException {
         if (!isClientSecretPresent()) {
             throw new InvoiceScanException(
-                    "Google OAuth istemci dosyası bulunamadı:\n" + clientSecretFile
-                            + "\n\nGoogle Cloud Console → APIs & Services → Credentials → "
-                            + "OAuth client ID (Desktop app) oluşturup JSON dosyasını bu konuma kopyalayın.\n"
-                            + "İnternet/yetki yoksa 'Demo Faturaları Tara' seçeneğini kullanabilirsiniz.");
+                    "Google OAuth istemci dosyası bulunamadı (" + clientSecretFile.getFileName() + "). "
+                            + "Lütfen client_secret.json dosyasını ekleyin veya 'Demo EML' seçeneğini kullanın.");
         }
         GoogleClientSecrets secrets;
         try (Reader reader = Files.newBufferedReader(clientSecretFile, StandardCharsets.UTF_8)) {
@@ -120,11 +126,26 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
                 return results;
             }
             for (Message ref : list.getMessages()) {
-                Message msg = gmail.users().messages().get("me", ref.getId()).setFormat("full").execute();
+                Message msg;
+                try {
+                    msg = fetchMessageWithRetry(gmail, ref.getId());
+                } catch (Exception msgEx) {
+                    if (isRateLimitError(msgEx)) {
+                        if (!results.isEmpty()) {
+                            break;
+                        }
+                        throw new InvoiceScanException(
+                                "Gmail API dakika sorgu kotası doldu (403 Rate Limit). Lütfen 30-60 saniye bekleyip tekrar deneyin.",
+                                msgEx);
+                    }
+                    continue;
+                }
+                if (msg == null) continue;
+
                 Map<String, String> headers = extractHeaders(msg.getPayload());
                 String body = extractText(msg.getPayload());
-                if (body.isBlank() && msg.getSnippet() != null) {
-                    body = msg.getSnippet();
+                if (msg.getSnippet() != null && !msg.getSnippet().isBlank()) {
+                    body = body + "\n" + msg.getSnippet();
                 }
                 LocalDate date = msg.getInternalDate() == null ? LocalDate.now()
                         : Instant.ofEpochMilli(msg.getInternalDate()).atZone(ZoneId.systemDefault()).toLocalDate();
@@ -137,15 +158,69 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
         } catch (InvoiceScanException e) {
             throw e;
         } catch (Exception e) {
-            throw new InvoiceScanException("Gmail taraması başarısız: " + e.getMessage(), e);
+            if (isRateLimitError(e)) {
+                throw new InvoiceScanException(
+                        "Gmail API dakika sorgu kotası doldu (403 Rate Limit). Lütfen 30-60 saniye bekleyip tekrar deneyin.",
+                        e);
+            }
+            throw new InvoiceScanException("Gmail taraması başarısız: " + summarizeErrorMessage(e.getMessage()), e);
         }
+    }
+
+    private Message fetchMessageWithRetry(Gmail gmail, String messageId) throws Exception {
+        Message cached = MESSAGE_CACHE.get(messageId);
+        if (cached != null) {
+            return cached;
+        }
+        long[] backoffsMs = {600L, 1500L, 3000L};
+        Exception lastEx = null;
+        for (int attempt = 0; attempt <= backoffsMs.length; attempt++) {
+            try {
+                Thread.sleep(30L);
+                Message fetched = gmail.users().messages().get("me", messageId).setFormat("full").execute();
+                if (fetched != null) {
+                    MESSAGE_CACHE.put(messageId, fetched);
+                }
+                return fetched;
+            } catch (Exception ex) {
+                lastEx = ex;
+                if (isRateLimitError(ex) && attempt < backoffsMs.length) {
+                    try {
+                        Thread.sleep(backoffsMs[attempt]);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw ex;
+                    }
+                } else {
+                    throw ex;
+                }
+            }
+        }
+        throw lastEx;
+    }
+
+    private static boolean isRateLimitError(Throwable t) {
+        if (t == null || t.getMessage() == null) return false;
+        String m = t.getMessage();
+        return m.contains("RATE_LIMIT_EXCEEDED")
+                || m.contains("rateLimitExceeded")
+                || m.contains("userRateLimitExceeded")
+                || m.contains("quotaExceeded")
+                || m.contains("429");
+    }
+
+    private static String summarizeErrorMessage(String raw) {
+        if (raw == null || raw.isBlank()) return "Bilinmeyen hata";
+        String firstLine = raw.lines().findFirst().orElse(raw).trim();
+        return firstLine.length() > 140 ? firstLine.substring(0, 140) + "..." : firstLine;
     }
 
     /** Aynı servisin her ayki faturası tek öneri olarak (en güncel) gösterilir. */
     private List<DetectedSubscription> deduplicate(List<DetectedSubscription> list) {
         Map<String, DetectedSubscription> latest = new LinkedHashMap<>();
         for (DetectedSubscription d : list) {
-            latest.merge(d.serviceName(), d,
+            String key = InvoiceTextParser.normalizeForSearch(d.serviceName());
+            latest.merge(key, d,
                     (a, b) -> a.invoiceDate().isAfter(b.invoiceDate()) ? a : b);
         }
         return new ArrayList<>(latest.values());
@@ -161,26 +236,46 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
         return map;
     }
 
-    /** MIME ağacında özyinelemeli (recursive) olarak text/plain, yoksa text/html bulur. */
+    /**
+     * MIME ağacındaki tüm text/plain ve text/html bölümlerini birleştirerek döndürür.
+     * Google Play / Google One gibi servislerde özet tablo yalnızca text/html içinde yer alabildiğinden
+     * her iki bölüm de birleştirilir ve HTML etiketleri/varlıkları temizlenir.
+     */
     private static String extractText(MessagePart part) {
         if (part == null) return "";
-        String plain = findPart(part, "text/plain");
-        if (plain != null) return plain;
-        String html = findPart(part, "text/html");
-        return html == null ? "" : html.replaceAll("<[^>]+>", " ");
+        StringBuilder combined = new StringBuilder();
+        List<String> plains = new ArrayList<>();
+        List<String> htmls = new ArrayList<>();
+        collectParts(part, "text/plain", plains);
+        collectParts(part, "text/html", htmls);
+
+        for (String p : plains) {
+            combined.append(p).append('\n');
+        }
+        for (String h : htmls) {
+            combined.append(InvoiceTextParser.cleanHtmlToText(h)).append('\n');
+        }
+        return combined.toString();
     }
 
-    private static String findPart(MessagePart part, String mime) {
-        if (mime.equalsIgnoreCase(part.getMimeType()) && part.getBody() != null && part.getBody().getData() != null) {
-            return new String(Base64.getUrlDecoder().decode(part.getBody().getData()), StandardCharsets.UTF_8);
+    private static void collectParts(MessagePart part, String mime, List<String> acc) {
+        if (part == null) return;
+        String partMime = part.getMimeType();
+        if (partMime != null && partMime.toLowerCase(Locale.ROOT).startsWith(mime)
+                && part.getBody() != null && part.getBody().getData() != null) {
+            try {
+                String decoded = new String(Base64.getUrlDecoder().decode(part.getBody().getData()), StandardCharsets.UTF_8);
+                if (!decoded.isBlank()) {
+                    acc.add(decoded);
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
         }
         if (part.getParts() != null) {
             for (MessagePart child : part.getParts()) {
-                String found = findPart(child, mime);
-                if (found != null) return found;
+                collectParts(child, mime, acc);
             }
         }
-        return null;
     }
 
     @Override

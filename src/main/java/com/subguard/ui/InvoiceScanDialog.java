@@ -1,6 +1,5 @@
 package com.subguard.ui;
 
-import com.formdev.flatlaf.FlatClientProperties;
 import com.subguard.model.BillingCycle;
 import com.subguard.model.Category;
 import com.subguard.model.Currency;
@@ -9,407 +8,379 @@ import com.subguard.model.Subscription;
 import com.subguard.pattern.singleton.AppConfigManager;
 import com.subguard.scanner.*;
 import com.subguard.util.I18n;
+import javafx.application.Platform;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.stage.DirectoryChooser;
+import javafx.stage.FileChooser;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.filechooser.FileNameExtensionFilter;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
-import java.awt.*;
+import java.io.File;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
- * Modern "Fatura ve Ekstre Tara" Penceresi:
- * Kullanıcı 5 farklı tarama stratejisinden birini seçer:
- * (Google Gmail OAuth / Demo EML / Yerel EML Klasörü / Demo CSV / Banka Ekstresi CSV / Demo PDF / PDF Fatura-Ekstre),
- * bulunan önerilerin tutar, birim, periyot veya kategorisini tabloda doğrudan düzenleyebilir
- * ve onay kutularıyla işaretleyip tek tıkla bütçeye ekler.
+ * SubLoom "Fatura & Ekstre Tara" Penceresi (JavaFX Modal).
+ * Gmail OAuth, EML, CSV Kredi Kartı Ekstresi ve PDF Fatura/Ekstre kaynaklarından
+ * abonelikleri otomatik tespit eder; satır içi düzenleme ve tek tıkla içe aktarma sağlar.
  */
-public class InvoiceScanDialog extends JDialog {
+public class InvoiceScanDialog {
 
-    private final List<FinancialRecord> existingRecords;
-    private final SuggestionTableModel tableModel = new SuggestionTableModel();
-    private final JLabel lblStatus = new JLabel(
-            "Bir tarama kaynağı seçin. Tablodaki Servis Adı, Tutar, Birim, Periyot ve Kategori hücrelerine çift tıklayarak düzenleyebilirsiniz.");
-    private final List<JButton> scanButtons = new ArrayList<>();
-    private final List<DetectedSubscription> accepted = new ArrayList<>();
+    private static class EditableRow {
+        final CheckBox selectedCheck = new CheckBox();
+        final TextField serviceField;
+        final TextField amountField;
+        final ComboBox<Currency> currencyCombo = new ComboBox<>();
+        final ComboBox<BillingCycle> cycleCombo = new ComboBox<>();
+        final ComboBox<Category> categoryCombo = new ComboBox<>();
+        final DetectedSubscription original;
+        final boolean alreadyExists;
 
-    public InvoiceScanDialog(Frame owner, List<FinancialRecord> existingRecords) {
-        super(owner, I18n.trEn(
-                "Fatura & Ekstre Tara — Otomatik Abonelik Tespiti (Gmail / EML / CSV / PDF)",
-                "Scan Invoices & Statements — Auto Subscription Detection (Gmail / EML / CSV / PDF)"), true);
-        this.existingRecords = existingRecords;
-        setLayout(new BorderLayout(12, 12));
-        ((JComponent) getContentPane()).setBorder(new EmptyBorder(16, 18, 16, 18));
+        EditableRow(DetectedSubscription d, boolean exists) {
+            this.original = d;
+            this.alreadyExists = exists;
+            this.selectedCheck.setSelected(!exists);
+            this.serviceField = new TextField(d.serviceName());
+            this.amountField = new TextField(d.amount().toPlainString());
+            this.currencyCombo.getItems().addAll(Currency.values());
+            this.currencyCombo.setValue(d.currency());
+            this.cycleCombo.getItems().addAll(BillingCycle.values());
+            this.cycleCombo.setValue(d.cycle());
+            this.categoryCombo.getItems().addAll(Category.values());
+            this.categoryCombo.setValue(d.category());
+        }
+
+        DetectedSubscription toUpdatedSubscription() {
+            BigDecimal amt = original.amount();
+            try {
+                BigDecimal parsed = new BigDecimal(amountField.getText().trim().replace(',', '.'));
+                if (parsed.compareTo(BigDecimal.ZERO) > 0) {
+                    amt = parsed;
+                }
+            } catch (Exception ignored) {
+            }
+            String title = serviceField.getText().trim().isEmpty() ? original.serviceName() : serviceField.getText().trim();
+            return new DetectedSubscription(
+                    title,
+                    amt,
+                    currencyCombo.getValue(),
+                    categoryCombo.getValue(),
+                    cycleCombo.getValue(),
+                    original.invoiceDate(),
+                    original.accountEmail(),
+                    original.sourceDescription()
+            );
+        }
+    }
+
+    public static List<DetectedSubscription> showFx(javafx.stage.Window owner, List<FinancialRecord> existingRecords) {
+        List<DetectedSubscription> acceptedList = new ArrayList<>();
+        List<EditableRow> currentRows = new ArrayList<>();
+        List<Button> scanButtons = new ArrayList<>();
+
+        Stage stage = new Stage();
+        if (owner != null) {
+            stage.initOwner(owner);
+        }
+        stage.initModality(Modality.APPLICATION_MODAL);
+        stage.setTitle("SubLoom — " + I18n.trEn(
+                "Fatura & Ekstre Tara — Otomatik Abonelik Tespiti",
+                "Scan Invoices & Statements — Auto Subscription Detection"
+        ));
+        stage.setMinWidth(1220);
+        stage.setMinHeight(580);
 
         Path appData = AppConfigManager.getInstance().getAppDataDir();
 
-        // Üst Kısım: Kaynak Seçim Kartı
-        JPanel topCard = new JPanel(new BorderLayout(8, 8));
-        ThemePalette.styleCard(topCard, 14, 10, 14, 10, 14);
+        // 1. Üst Kaynak Seçim Kartı — tüm butonlar tek satırda yan yana sığacak şekilde
+        VBox topCard = new VBox(10);
+        topCard.getStyleClass().add("sg-card");
+        topCard.setPadding(new Insets(14, 18, 14, 18));
 
-        JPanel sources = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        sources.setOpaque(false);
+        Label lblSourceTitle = new Label(I18n.trEn("Tarama Kaynağı Seçin:", "Select Scan Source:"));
+        lblSourceTitle.getStyleClass().add("sg-title-md");
 
-        JLabel lblSource = new JLabel("Tarama Kaynağı:");
-        lblSource.setFont(lblSource.getFont().deriveFont(Font.BOLD, 12f));
-        lblSource.setForeground(ThemePalette.textPrimary());
-        sources.add(lblSource);
+        HBox sourcesRow = new HBox(8);
+        sourcesRow.setAlignment(Pos.CENTER_LEFT);
 
-        addScanButton(sources, "Gmail (OAuth)",
-                "Tarayıcıda Google onay ekranı açılır (salt-okunur izin)",
-                () -> new GoogleOAuthGmailScanner(appData, 50));
+        Label lblStatus = new Label(I18n.trEn(
+                "Bir tarama kaynağı seçin. Tespit edilen aboneliklerin adını, tutarını veya kategorisini satır içinde düzenleyebilirsiniz.",
+                "Select a scan source above. You can edit detected subscription names, amounts, or categories inline."
+        ));
+        lblStatus.getStyleClass().add("sg-subtitle");
+        lblStatus.setWrapText(false);
+        lblStatus.setMaxHeight(26);
 
-        addScanButton(sources, "Demo EML",
-                "Uygulamaya gömülü 6 örnek .eml faturasını tarar — internet gerekmez",
-                () -> new LocalEmlFileScanner(
-                        LocalEmlFileScanner.extractBundledDemoInvoices(appData.resolve("demo_faturalar"))));
+        VBox rowsContainer = new VBox(8);
+        rowsContainer.setPadding(new Insets(4));
 
-        addScanButton(sources, "EML Klasörü...",
-                "Bilgisayarınızdaki .eml dosyalarının bulunduğu klasörü tarar",
-                () -> {
-                    JFileChooser fc = new JFileChooser();
-                    fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-                    if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return null;
-                    return new LocalEmlFileScanner(fc.getSelectedFile().toPath());
-                });
+        ScrollPane scrollPane = new ScrollPane(rowsContainer);
+        scrollPane.setFitToWidth(true);
+        scrollPane.getStyleClass().add("sg-card");
+        scrollPane.setPadding(new Insets(12));
+        VBox.setVgrow(scrollPane, Priority.ALWAYS);
 
-        addScanButton(sources, "Demo CSV Ekstre",
-                "Uygulamaya gömülü örnek kredi kartı ekstresini (.csv) tarar ve market/akaryakıt harcamalarını eleyip abonelikleri bulur",
-                () -> new CsvBankStatementScanner(
-                        CsvBankStatementScanner.extractBundledDemoCsv(appData.resolve("demo_faturalar"))));
+        Runnable renderRows = () -> {
+            rowsContainer.getChildren().clear();
+            if (currentRows.isEmpty()) {
+                VBox emptyBox = new VBox(8);
+                emptyBox.setAlignment(Pos.CENTER);
+                emptyBox.setPadding(new Insets(48, 20, 48, 20));
+                Label emptyLbl = new Label(I18n.trEn(
+                        "Henüz taranmış kayıt yok. Üstteki butonlardan Gmail, EML, CSV veya PDF kaynağı seçin.",
+                        "No scanned items yet. Pick Gmail, EML, CSV, or PDF source from the buttons above."
+                ));
+                emptyLbl.getStyleClass().add("sg-muted");
+                emptyBox.getChildren().add(emptyLbl);
+                rowsContainer.getChildren().add(emptyBox);
+                return;
+            }
 
-        addScanButton(sources, "CSV Ekstre Seç...",
-                "Bilgisayarınızdaki kredi kartı/banka ekstresi (.csv) dosyasını tarar",
-                () -> {
-                    JFileChooser fc = new JFileChooser();
-                    fc.setFileFilter(new FileNameExtensionFilter("CSV Banka Ekstresi (*.csv)", "csv"));
-                    if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return null;
-                    return new CsvBankStatementScanner(fc.getSelectedFile().toPath());
-                });
+            for (EditableRow r : currentRows) {
+                HBox rowCard = new HBox(10);
+                rowCard.getStyleClass().add("sg-card-elevated");
+                rowCard.setPadding(new Insets(10, 14, 10, 14));
+                rowCard.setAlignment(Pos.CENTER_LEFT);
 
-        addScanButton(sources, "Demo PDF Ekstre",
-                "Uygulamaya gömülü örnek PDF banka ekstresi / e-fatura belgesini tarar",
-                () -> new PdfInvoiceScanner(
-                        PdfInvoiceScanner.createBundledDemoPdf(appData.resolve("demo_faturalar"))));
+                r.serviceField.setPrefWidth(210);
+                r.amountField.setPrefWidth(95);
+                r.currencyCombo.setPrefWidth(105);
+                r.cycleCombo.setPrefWidth(130);
+                r.categoryCombo.setPrefWidth(165);
 
-        addScanButton(sources, "PDF Fatura/Ekstre Seç...",
-                "Bilgisayarınızdaki .pdf formatlı e-fatura veya kredi kartı ekstresini tarar",
-                () -> {
-                    JFileChooser fc = new JFileChooser();
-                    fc.setFileFilter(new FileNameExtensionFilter("PDF Fatura / Ekstre (*.pdf)", "pdf"));
-                    if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return null;
-                    return new PdfInvoiceScanner(fc.getSelectedFile().toPath());
-                });
+                VBox metaCol = new VBox(2);
+                metaCol.setAlignment(Pos.CENTER_LEFT);
+                Label srcLbl = new Label(r.original.sourceDescription() + " • " + I18n.formatDate(r.original.invoiceDate()));
+                srcLbl.getStyleClass().add("sg-muted");
 
-        JButton btnSignOut = new JButton("Google Çıkış");
-        btnSignOut.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
-        btnSignOut.setToolTipText("Kayıtlı Google token'ını siler; sonraki taramada farklı hesap seçebilirsiniz");
-        btnSignOut.addActionListener(e -> {
+                Label stateBadge = new Label(r.alreadyExists
+                        ? I18n.trEn("Mevcut Kayıt", "Already Exists")
+                        : I18n.trEn("Yeni Abonelik", "New Subscription"));
+                stateBadge.getStyleClass().add(r.alreadyExists ? "pill-badge-warning" : "pill-badge-success");
+                metaCol.getChildren().addAll(stateBadge, srcLbl);
+                HBox.setHgrow(metaCol, Priority.ALWAYS);
+
+                rowCard.getChildren().addAll(
+                        r.selectedCheck,
+                        r.serviceField,
+                        r.amountField,
+                        r.currencyCombo,
+                        r.cycleCombo,
+                        r.categoryCombo,
+                        metaCol
+                );
+                rowsContainer.getChildren().add(rowCard);
+            }
+        };
+
+        renderRows.run();
+
+        // Tarama Çalıştırıcı
+        java.util.function.BiConsumer<String, Supplier<InvoiceScanner>> addSourceBtn = (label, supplier) -> {
+            Button btn = new Button(label, FxIcons.scan(13, ThemePalette.fxInfo()));
+            btn.getStyleClass().add("btn-tinted-info");
+            btn.setMinWidth(Region.USE_PREF_SIZE);
+            btn.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(btn, Priority.ALWAYS);
+            FxAnimations.attachButtonMicroInteraction(btn);
+            scanButtons.add(btn);
+
+            btn.setOnAction(e -> {
+                InvoiceScanner scanner = supplier.get();
+                if (scanner == null) return;
+
+                for (Button b : scanButtons) b.setDisable(true);
+                lblStatus.setText(I18n.trEn("Taranıyor: ", "Scanning: ") + scanner.getProviderName() + "...");
+
+                Thread worker = new Thread(() -> {
+                    try {
+                        List<DetectedSubscription> found = scanner.scanInvoices();
+                        Platform.runLater(() -> {
+                            currentRows.clear();
+                            for (DetectedSubscription d : found) {
+                                boolean exists = existingRecords != null && existingRecords.stream()
+                                        .filter(r -> r instanceof Subscription)
+                                        .anyMatch(r -> r.getTitle().toLowerCase().contains(d.serviceName().toLowerCase())
+                                                || d.serviceName().toLowerCase().contains(r.getTitle().toLowerCase()));
+                                currentRows.add(new EditableRow(d, exists));
+                            }
+                            renderRows.run();
+                            long newCount = currentRows.stream().filter(r -> !r.alreadyExists).count();
+                            lblStatus.setText(String.format(
+                                    I18n.trEn("%s tamamlandı: %d abonelik bulundu (%d yeni).",
+                                            "%s completed: %d subscriptions detected (%d new)."),
+                                    scanner.getProviderName(), currentRows.size(), newCount
+                            ));
+                            for (Button b : scanButtons) b.setDisable(false);
+                        });
+                    } catch (Exception ex) {
+                        Platform.runLater(() -> {
+                            String cleanMsg = formatScanErrorMessage(ex.getMessage());
+                            lblStatus.setText(I18n.trEn("Tarama hatası: ", "Scan error: ") + cleanMsg);
+                            if (currentRows.isEmpty()) {
+                                rowsContainer.getChildren().clear();
+                                VBox errBox = new VBox(8);
+                                errBox.getStyleClass().add("sg-card-elevated");
+                                errBox.setAlignment(Pos.CENTER);
+                                errBox.setPadding(new Insets(36, 24, 36, 24));
+                                Label errTitle = new Label(I18n.trEn("Tarama Sırasında Uyarı Oluştu", "Scan Warning"));
+                                errTitle.getStyleClass().add("sg-title-md");
+                                errTitle.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + ";");
+                                Label errSub = new Label(cleanMsg);
+                                errSub.getStyleClass().add("sg-subtitle");
+                                errSub.setWrapText(true);
+                                errBox.getChildren().addAll(errTitle, errSub);
+                                rowsContainer.getChildren().add(errBox);
+                            }
+                            for (Button b : scanButtons) b.setDisable(false);
+                        });
+                    }
+                }, "subloom-invoice-scanner");
+                worker.setDaemon(true);
+                worker.start();
+            });
+            sourcesRow.getChildren().add(btn);
+        };
+
+        addSourceBtn.accept("Gmail (OAuth)", () -> new GoogleOAuthGmailScanner(appData, 60));
+        addSourceBtn.accept("Demo EML", () -> {
+            try {
+                return new LocalEmlFileScanner(
+                        LocalEmlFileScanner.extractBundledDemoInvoices(appData.resolve("demo_faturalar"))
+                );
+            } catch (Exception ex) {
+                lblStatus.setText(ex.getMessage());
+                return null;
+            }
+        });
+        addSourceBtn.accept(I18n.trEn("EML Klasörü...", "EML Folder..."), () -> {
+            DirectoryChooser dc = new DirectoryChooser();
+            dc.setTitle(I18n.trEn("EML Klasörü Seçin", "Select EML Directory"));
+            File dir = dc.showDialog(stage);
+            return dir != null ? new LocalEmlFileScanner(dir.toPath()) : null;
+        });
+        addSourceBtn.accept(I18n.trEn("Demo CSV Ekstre", "Demo CSV Statement"), () -> {
+            try {
+                return new CsvBankStatementScanner(
+                        CsvBankStatementScanner.extractBundledDemoCsv(appData.resolve("demo_faturalar"))
+                );
+            } catch (Exception ex) {
+                lblStatus.setText(ex.getMessage());
+                return null;
+            }
+        });
+        addSourceBtn.accept(I18n.trEn("CSV Ekstre Seç...", "Choose CSV..."), () -> {
+            FileChooser fc = new FileChooser();
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV (*.csv)", "*.csv"));
+            File f = fc.showOpenDialog(stage);
+            return f != null ? new CsvBankStatementScanner(f.toPath()) : null;
+        });
+        addSourceBtn.accept(I18n.trEn("Demo PDF Ekstre", "Demo PDF Statement"), () -> {
+            try {
+                return new PdfInvoiceScanner(
+                        PdfInvoiceScanner.createBundledDemoPdf(appData.resolve("demo_faturalar"))
+                );
+            } catch (Exception ex) {
+                lblStatus.setText(ex.getMessage());
+                return null;
+            }
+        });
+        addSourceBtn.accept(I18n.trEn("PDF Fatura Seç...", "Choose PDF..."), () -> {
+            FileChooser fc = new FileChooser();
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("PDF (*.pdf)", "*.pdf"));
+            File f = fc.showOpenDialog(stage);
+            return f != null ? new PdfInvoiceScanner(f.toPath()) : null;
+        });
+
+        Button btnSignOut = new Button(I18n.trEn("Google Çıkış", "Google Sign Out"));
+        btnSignOut.getStyleClass().add("btn-secondary");
+        btnSignOut.setMinWidth(Region.USE_PREF_SIZE);
+        btnSignOut.setOnAction(e -> {
             try {
                 new GoogleOAuthGmailScanner(appData, 1).signOut();
-                lblStatus.setText("Google oturumu başarıyla kapatıldı.");
+                lblStatus.setText(I18n.trEn("Google oturumu kapatıldı.", "Signed out of Google."));
             } catch (Exception ex) {
-                lblStatus.setText("Çıkış yapılamadı: " + ex.getMessage());
+                lblStatus.setText(ex.getMessage());
             }
         });
-        sources.add(btnSignOut);
-        topCard.add(sources, BorderLayout.CENTER);
+        sourcesRow.getChildren().add(btnSignOut);
 
-        // Tablo Tasarımı
-        JTable table = new JTable(tableModel);
-        table.setRowHeight(36);
-        table.setShowVerticalLines(false);
-        table.setBackground(ThemePalette.bgCard());
-        table.setForeground(ThemePalette.textPrimary());
-        table.setGridColor(ThemePalette.borderColor());
-        table.setSelectionBackground(ThemePalette.selectionBg());
-        table.setSelectionForeground(ThemePalette.selectionFg());
-        table.getTableHeader().setBackground(ThemePalette.bgElevated());
-        table.getTableHeader().setForeground(ThemePalette.textSecondary());
-        table.getTableHeader().setFont(table.getTableHeader().getFont().deriveFont(Font.BOLD, 12f));
-
-        table.getColumnModel().getColumn(0).setMaxWidth(50);
-        table.getColumnModel().getColumn(1).setPreferredWidth(165);
-        table.getColumnModel().getColumn(2).setPreferredWidth(85);
-        table.getColumnModel().getColumn(3).setPreferredWidth(75);
-        table.getColumnModel().getColumn(4).setPreferredWidth(120);
-        table.getColumnModel().getColumn(5).setPreferredWidth(150);
-        table.getColumnModel().getColumn(6).setPreferredWidth(190);
-        table.getColumnModel().getColumn(7).setPreferredWidth(210);
-
-        DefaultTableCellRenderer boldServiceRenderer = new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-                JLabel l = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-                l.setFont(l.getFont().deriveFont(Font.BOLD, 12f));
-                if (!isSelected) {
-                    l.setForeground(ThemePalette.textPrimary());
-                }
-                return l;
-            }
-        };
-        table.getColumnModel().getColumn(1).setCellRenderer(boldServiceRenderer);
-
-        // Hücre içi açılır menü (ComboBox) düzenleyicileri
-        table.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(new JComboBox<>(Currency.values())));
-        table.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(new JComboBox<>(BillingCycle.values())));
-        table.getColumnModel().getColumn(5).setCellEditor(new DefaultCellEditor(new JComboBox<>(Category.values())));
-
-        JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.getViewport().setBackground(ThemePalette.bgCard());
-        ThemePalette.styleCard(scrollPane, 12, 1, 1, 1, 1);
+        topCard.getChildren().addAll(lblSourceTitle, sourcesRow);
 
         // Alt Bar
-        JPanel bottom = new JPanel(new BorderLayout());
-        bottom.setBorder(new EmptyBorder(6, 0, 0, 0));
+        HBox bottomBar = new HBox(10);
+        bottomBar.setAlignment(Pos.CENTER_LEFT);
 
-        lblStatus.setFont(lblStatus.getFont().deriveFont(Font.PLAIN, 12f));
-        lblStatus.setForeground(ThemePalette.textMuted());
-        bottom.add(lblStatus, BorderLayout.WEST);
+        Button btnSelectAll = new Button(I18n.trEn("Tümünü Seç", "Select All"));
+        btnSelectAll.getStyleClass().add("btn-secondary");
+        btnSelectAll.setMinWidth(Region.USE_PREF_SIZE);
+        btnSelectAll.setOnAction(e -> currentRows.forEach(r -> r.selectedCheck.setSelected(true)));
 
-        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        JButton btnCancel = new JButton("Kapat");
-        btnCancel.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
-        btnCancel.addActionListener(e -> dispose());
+        Button btnSelectNone = new Button(I18n.trEn("Seçimi Temizle", "Clear Selection"));
+        btnSelectNone.getStyleClass().add("btn-secondary");
+        btnSelectNone.setMinWidth(Region.USE_PREF_SIZE);
+        btnSelectNone.setOnAction(e -> currentRows.forEach(r -> r.selectedCheck.setSelected(false)));
 
-        JButton btnAdd = new JButton("+ Seçilenleri Bütçeye Ekle");
-        btnAdd.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default");
-        btnAdd.setFont(btnAdd.getFont().deriveFont(Font.BOLD));
-        btnAdd.addActionListener(e -> {
-            if (table.isEditing()) {
-                table.getCellEditor().stopCellEditing();
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        Button btnClose = new Button(I18n.trEn("Kapat", "Close"));
+        btnClose.getStyleClass().add("btn-ghost");
+        btnClose.setMinWidth(Region.USE_PREF_SIZE);
+        btnClose.setOnAction(e -> stage.close());
+
+        Button btnImport = new Button(I18n.trEn("Seçilenleri Aboneliklere Ekle", "Import Selected Subscriptions"),
+                FxIcons.check(15, Color.WHITE));
+        btnImport.getStyleClass().add("btn-primary");
+        btnImport.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(btnImport);
+        btnImport.setOnAction(e -> {
+            acceptedList.clear();
+            for (EditableRow r : currentRows) {
+                if (r.selectedCheck.isSelected()) {
+                    acceptedList.add(r.toUpdatedSubscription());
+                }
             }
-            accepted.clear();
-            accepted.addAll(tableModel.getSelected());
-            if (accepted.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Eklenecek öneri seçilmedi.", "Bilgi",
-                        JOptionPane.INFORMATION_MESSAGE);
-                return;
-            }
-            dispose();
+            stage.close();
         });
 
-        btns.add(btnCancel);
-        btns.add(btnAdd);
-        bottom.add(btns, BorderLayout.EAST);
+        bottomBar.getChildren().addAll(btnSelectAll, btnSelectNone, lblStatus, spacer, btnClose, btnImport);
 
-        add(topCard, BorderLayout.NORTH);
-        add(scrollPane, BorderLayout.CENTER);
-        add(bottom, BorderLayout.SOUTH);
+        VBox root = new VBox(14, topCard, scrollPane, bottomBar);
+        root.getStyleClass().add("root-pane");
+        root.setPadding(new Insets(18, 22, 18, 22));
 
-        setSize(1200, 520);
-        setLocationRelativeTo(owner);
+        Scene scene = new Scene(root, 1280, 660);
+        ThemePalette.applyFxTheme(scene);
+        stage.setScene(scene);
+        stage.showAndWait();
+
+        return acceptedList;
     }
 
-    public List<DetectedSubscription> getAcceptedSuggestions() {
-        return accepted;
-    }
-
-    @FunctionalInterface
-    private interface ScannerSupplier {
-        InvoiceScanner get() throws Exception;
-    }
-
-    private void addScanButton(JPanel panel, String text, String tooltip, ScannerSupplier supplier) {
-        JButton btn = new JButton(text);
-        btn.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
-        btn.setToolTipText(tooltip);
-        btn.addActionListener(e -> {
-            InvoiceScanner scanner;
-            try {
-                scanner = supplier.get();
-            } catch (Exception ex) {
-                showError(ex.getMessage());
-                return;
-            }
-            if (scanner != null) runScan(scanner);
-        });
-        scanButtons.add(btn);
-        panel.add(btn);
-    }
-
-    private void runScan(InvoiceScanner scanner) {
-        scanButtons.forEach(b -> b.setEnabled(false));
-        lblStatus.setText("Taranıyor: " + scanner.getProviderName() + " ...");
-        new SwingWorker<List<DetectedSubscription>, Void>() {
-            @Override
-            protected List<DetectedSubscription> doInBackground() throws Exception {
-                return scanner.scanInvoices();
-            }
-
-            @Override
-            protected void done() {
-                scanButtons.forEach(b -> b.setEnabled(true));
-                try {
-                    List<DetectedSubscription> found = get();
-                    tableModel.setData(found, existingRecords);
-                    lblStatus.setText(found.size() + " abonelik tespit edildi • Kaynak: " + scanner.getProviderName());
-                } catch (Exception ex) {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    lblStatus.setText("Tarama başarısız.");
-                    showError(cause.getMessage());
-                }
-            }
-        }.execute();
-    }
-
-    private void showError(String msg) {
-        JOptionPane.showMessageDialog(this, msg, "Tarama Hatası", JOptionPane.ERROR_MESSAGE);
-    }
-
-    /**
-     * Öneri tablosu modeli: Onay kutusu (0), Servis Adı (1), Tutar (2), Birim (3),
-     * Periyot (4) ve Kategori (5) sütunları kullanıcı tarafından doğrudan düzenlenebilir.
-     */
-    private static class SuggestionTableModel extends AbstractTableModel {
-        private final String[] cols = {
-                "Ekle", "Servis Adı", "Tutar", "Birim", "Periyot", "Kategori", "Tarih / Hesap", "Kaynak / Durum"
-        };
-        private final List<DetectedSubscription> rows = new ArrayList<>();
-        private final List<Boolean> checked = new ArrayList<>();
-        private final List<Boolean> duplicate = new ArrayList<>();
-
-        void setData(List<DetectedSubscription> data, List<FinancialRecord> existing) {
-            rows.clear();
-            checked.clear();
-            duplicate.clear();
-            for (DetectedSubscription d : data) {
-                boolean dup = isAlreadyRegistered(d, existing);
-                rows.add(d);
-                duplicate.add(dup);
-                checked.add(!dup);
-            }
-            fireTableDataChanged();
+    private static String formatScanErrorMessage(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return I18n.trEn("Bilinmeyen bir hata oluştu.", "An unknown error occurred.");
         }
-
-        private boolean isAlreadyRegistered(DetectedSubscription d, List<FinancialRecord> existing) {
-            String needleTitle = InvoiceTextParser.normalizeForSearch(d.serviceName());
-            String needleEmail = InvoiceTextParser.normalizeForSearch(d.accountEmail());
-
-            for (FinancialRecord r : existing) {
-                String recTitle = InvoiceTextParser.normalizeForSearch(r.getTitle());
-                if (!recTitle.contains(needleTitle)) {
-                    continue;
-                }
-                if (r instanceof Subscription sub) {
-                    String recEmail = InvoiceTextParser.normalizeForSearch(sub.getAssociatedEmail());
-                    if (!needleEmail.isBlank()
-                            && !needleEmail.equals("belirtilmedi")
-                            && !needleEmail.contains("ekstre")
-                            && !needleEmail.contains("fatura")
-                            && !recEmail.equals("belirtilmedi")) {
-                        if (recEmail.equals(needleEmail)) {
-                            return true;
-                        }
-                        continue;
-                    }
-                }
-                return true;
-            }
-            return false;
+        if (raw.contains("RATE_LIMIT_EXCEEDED") || raw.contains("rateLimitExceeded") || raw.contains("429")) {
+            return I18n.trEn(
+                    "Gmail API dakika sorgu kotası doldu (403 Rate Limit). Lütfen 30-60 saniye bekleyip tekrar deneyin.",
+                    "Gmail API per-minute quota exceeded (403 Rate Limit). Please wait 30-60 seconds and try again."
+            );
         }
-
-        List<DetectedSubscription> getSelected() {
-            List<DetectedSubscription> list = new ArrayList<>();
-            for (int i = 0; i < rows.size(); i++) {
-                if (checked.get(i)) list.add(rows.get(i));
-            }
-            return list;
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return cols.length;
-        }
-
-        @Override
-        public String getColumnName(int c) {
-            return cols[c];
-        }
-
-        @Override
-        public Class<?> getColumnClass(int c) {
-            return c == 0 ? Boolean.class : Object.class;
-        }
-
-        @Override
-        public boolean isCellEditable(int r, int c) {
-            return c >= 0 && c <= 5;
-        }
-
-        @Override
-        public void setValueAt(Object v, int r, int c) {
-            DetectedSubscription current = rows.get(r);
-            switch (c) {
-                case 0 -> checked.set(r, (Boolean) v);
-                case 1 -> {
-                    String newName = v == null ? "" : v.toString().trim();
-                    if (!newName.isEmpty()) {
-                        rows.set(r, new DetectedSubscription(newName, current.amount(), current.currency(),
-                                current.category(), current.cycle(), current.invoiceDate(),
-                                current.accountEmail(), current.sourceDescription()));
-                    }
-                }
-                case 2 -> {
-                    if (v != null) {
-                        BigDecimal parsed = InvoiceTextParser.normalizeAmount(v.toString());
-                        if (parsed != null) {
-                            rows.set(r, new DetectedSubscription(current.serviceName(), parsed, current.currency(),
-                                    current.category(), current.cycle(), current.invoiceDate(),
-                                    current.accountEmail(), current.sourceDescription()));
-                        }
-                    }
-                }
-                case 3 -> {
-                    if (v instanceof Currency cur) {
-                        rows.set(r, new DetectedSubscription(current.serviceName(), current.amount(), cur,
-                                current.category(), current.cycle(), current.invoiceDate(),
-                                current.accountEmail(), current.sourceDescription()));
-                    }
-                }
-                case 4 -> {
-                    if (v instanceof BillingCycle cyc) {
-                        rows.set(r, new DetectedSubscription(current.serviceName(), current.amount(), current.currency(),
-                                current.category(), cyc, current.invoiceDate(),
-                                current.accountEmail(), current.sourceDescription()));
-                    }
-                }
-                case 5 -> {
-                    if (v instanceof Category cat) {
-                        rows.set(r, new DetectedSubscription(current.serviceName(), current.amount(), current.currency(),
-                                cat, current.cycle(), current.invoiceDate(),
-                                current.accountEmail(), current.sourceDescription()));
-                    }
-                }
-                default -> {
-                }
-            }
-            fireTableCellUpdated(r, c);
-        }
-
-        @Override
-        public Object getValueAt(int r, int c) {
-            DetectedSubscription d = rows.get(r);
-            return switch (c) {
-                case 0 -> checked.get(r);
-                case 1 -> d.serviceName();
-                case 2 -> d.amount().toPlainString();
-                case 3 -> d.currency();
-                case 4 -> d.cycle();
-                case 5 -> d.category();
-                case 6 -> d.invoiceDate() + " • " + d.accountEmail();
-                case 7 -> duplicate.get(r) ? "Zaten kayıtlı • " + d.sourceDescription() : d.sourceDescription();
-                default -> "";
-            };
-        }
+        String singleLine = raw.lines()
+                .map(String::trim)
+                .filter(l -> !l.isEmpty() && !l.startsWith("{") && !l.startsWith("}") && !l.startsWith("\""))
+                .findFirst()
+                .orElse(raw.replace('\n', ' ').trim());
+        return singleLine.length() > 130 ? singleLine.substring(0, 130) + "..." : singleLine;
     }
 }
