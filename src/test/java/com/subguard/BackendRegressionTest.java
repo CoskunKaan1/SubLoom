@@ -177,4 +177,29 @@ class BackendRegressionTest {
         assertEquals(LocalDate.of(2024, 2, 29), annual.getNextBillingDate(LocalDate.of(2024, 2, 1)));
         assertEquals(LocalDate.of(2025, 2, 28), annual.getNextBillingDate(LocalDate.of(2024, 3, 1)));
     }
+
+    @Test
+    void savingNewRecordImmediatelyUpdatesFindAllWithoutStaleCache() {
+        Path db = dir.resolve("cache_test.db");
+        var repo = new SqliteFinancialRepository(db);
+        repo.setCurrentWorkspaceId("workspace-cache");
+        var service = new BudgetAnalysisService(repo, rates, new BigDecimal("5000"));
+
+        // 1. Initial read populates cache
+        assertEquals(0, service.getAllRecords().size());
+
+        // 2. Add record
+        var sub = monthly("YouTube Premium", "79.99");
+        service.addRecord(sub);
+
+        // 3. Must be visible immediately on subsequent read
+        List<FinancialRecord> records = service.getAllRecords();
+        assertEquals(1, records.size());
+        assertEquals("YouTube Premium", records.get(0).getTitle());
+
+        // 4. Update must be visible immediately
+        sub.setTitle("YouTube Premium Family");
+        service.updateRecord(sub);
+        assertEquals("YouTube Premium Family", service.getAllRecords().get(0).getTitle());
+    }
 }

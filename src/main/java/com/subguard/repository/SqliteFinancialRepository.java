@@ -49,7 +49,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
 
     public void setCurrentWorkspaceId(String workspaceId) {
         this.currentWorkspaceId = (workspaceId == null || workspaceId.isBlank()) ? "default" : workspaceId.trim();
-        this.sqliteMemoryCache.remove(this.currentWorkspaceId);
+        this.sqliteMemoryCache.clear();
     }
 
     private void initializeDatabase() {
@@ -197,6 +197,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
             if (ps.executeUpdate() == 0) {
                 throw new DataPersistenceException("Kayıt ID başka çalışma alanında kullanılıyor.");
             }
+            sqliteMemoryCache.clear();
             return entity;
         } catch (SQLException e) {
             throw new DataPersistenceException("SQLite kayıt hatası: " + e.getMessage(), e);
@@ -277,7 +278,7 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
             ps.setString(1, id);
             ps.setString(2, currentWorkspaceId);
             int affected = ps.executeUpdate();
-            sqliteMemoryCache.remove(currentWorkspaceId);
+            sqliteMemoryCache.clear();
             if (affected == 0) {
                 throw new EntityNotFoundException(id);
             }
