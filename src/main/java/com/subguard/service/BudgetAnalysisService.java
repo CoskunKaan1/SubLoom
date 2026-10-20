@@ -9,7 +9,6 @@ import com.subguard.model.Currency;
 import com.subguard.model.FinancialRecord;
 import com.subguard.model.MonthlySubscription;
 import com.subguard.model.OneTimeExpense;
-import com.subguard.model.ServicePreset;
 import com.subguard.model.Subscription;
 import com.subguard.pattern.observer.BudgetObserver;
 import com.subguard.pattern.strategy.ExchangeRateProvider;
@@ -136,9 +135,17 @@ public class BudgetAnalysisService {
     }
 
     public BigDecimal calculateAnnualProjectionInTRY() {
-        return calculateTotalMonthlyCostInTRY()
-                .multiply(new BigDecimal("12"))
-                .setScale(2, RoundingMode.HALF_UP);
+        // Annualized recurring costs plus this month's one-time expenses once.
+        // Convert annual prices directly, avoiding monthly rounding multiplied by 12.
+        return repository.findAll().stream().map(record -> {
+            if (record instanceof AnnualSubscription annual) {
+                return annual.isActive()
+                        ? exchangeRateProvider.convertToTRY(annual.getEffectiveAnnualAmount(), annual.getCurrency())
+                        : BigDecimal.ZERO;
+            }
+            BigDecimal monthly = record.calculateMonthlyCostInTRY(exchangeRateProvider);
+            return record instanceof Subscription ? monthly.multiply(new BigDecimal("12")) : monthly;
+        }).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
     }
 
     public long getActiveSubscriptionCount() {
@@ -157,28 +164,12 @@ public class BudgetAnalysisService {
     }
 
     /**
-     * Uygulama açılışında katalogdaki güncel abonelik ücretlerini mevcut abonelik kayıtlarıyla senkronize eder.
-     *
-     * @return Fiyatı güncellenen abonelik adedi
+     * Compatibility entry point. Catalog templates must never overwrite recorded prices.
+     * Prices are changed only by an explicit record edit or confirmed import.
      */
+    @Deprecated
     public int syncSubscriptionCatalogPrices() {
-        int updatedCount = 0;
-        for (FinancialRecord record : repository.findAll()) {
-            if (record instanceof Subscription sub) {
-                ServicePreset preset = ServiceTemplateCatalog.findMatchingPreset(sub.getTitle());
-                if (preset != null && preset.getDefaultAmount() != null) {
-                    if (sub.getBaseAmount().compareTo(preset.getDefaultAmount()) != 0) {
-                        sub.setBaseAmount(preset.getDefaultAmount());
-                        repository.save(sub);
-                        updatedCount++;
-                    }
-                }
-            }
-        }
-        if (updatedCount > 0) {
-            notifyExchangeRatesUpdated();
-        }
-        return updatedCount;
+        return 0;
     }
 
     public Map<Category, BigDecimal> getCategoryBreakdownInTRY() {

@@ -1,0 +1,51 @@
+package com.subguard.runtime;
+
+import com.subguard.service.ReminderService.Reminder;
+
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.util.function.Predicate;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/** OS notification adapter, independent of application screens and dialogs. */
+public final class SystemTrayReminderNotifier implements Predicate<Reminder>, AutoCloseable {
+    private static final Logger LOG = Logger.getLogger(SystemTrayReminderNotifier.class.getName());
+    private TrayIcon icon;
+    private boolean closed;
+
+    @Override
+    public synchronized boolean test(Reminder reminder) {
+        if (closed || !SystemTray.isSupported()) return false;
+        try {
+            if (icon == null) {
+                BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D graphics = image.createGraphics();
+                graphics.setColor(new Color(50, 110, 220));
+                graphics.fillRoundRect(1, 1, 14, 14, 6, 6);
+                graphics.dispose();
+                icon = new TrayIcon(image, "SubGuard");
+                icon.setImageAutoSize(true);
+                SystemTray.getSystemTray().add(icon);
+            }
+            boolean cancellation = "cancellation".equals(reminder.kind());
+            icon.displayMessage(cancellation ? "SubGuard • İptal Hatırlatıcısı" : "SubGuard • Ödeme Hatırlatıcısı",
+                    reminder.title() + " — " + reminder.targetDate()
+                            + (cancellation ? "\nİptal işlemini sağlayıcı üzerinden tamamlayın." : ""),
+                    TrayIcon.MessageType.INFO);
+            return true;
+        } catch (AWTException | RuntimeException e) {
+            if (icon != null) SystemTray.getSystemTray().remove(icon);
+            icon = null;
+            LOG.log(Level.WARNING, "Sistem bildirimi gönderilemedi.", e);
+            return false;
+        }
+    }
+
+    @Override
+    public synchronized void close() {
+        closed = true;
+        if (icon != null && SystemTray.isSupported()) SystemTray.getSystemTray().remove(icon);
+        icon = null;
+    }
+}

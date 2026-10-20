@@ -49,7 +49,7 @@ Uygulama her çalışma alanının verilerini SQLite üzerinde `workspace_id` ba
 ## 🚀 Çalıştırma ve Test
 
 ```bash
-# Tüm JUnit 5 birim ve entegrasyon testlerini çalıştırma (21 Test)
+# Tüm JUnit 5 birim ve entegrasyon testlerini çalıştırma (39 Test)
 mvn test
 
 # Uygulamayı doğrudan başlatma
@@ -64,3 +64,15 @@ mvn clean package
 ## 📄 Lisans
 
 Bu proje açık kaynaklıdır ve [MIT Lisansı](LICENSE.md) kapsamında geliştirilmiştir.
+
+## Backend veri bütünlüğü ve hatırlatıcı davranışı
+
+- Açılışta katalog fiyatları kayıtların üzerine yazılmaz. Yeni ve boş çalışma alanlarına otomatik demo aboneliği eklenmez. Önceden kaydedilmiş örnekler veya yanlış tutarlar otomatik silinmez/düzeltilmez; gerçek kullanıcı kaydından güvenle ayırt edilemezler.
+- Yıllık tahmin, aktif aboneliklerin yıllıklandırılmış maliyeti ve mevcut ayın tek seferlik giderlerinin bir kez eklenmesidir. Yıllık abonelik tutarı aylık yuvarlama üzerinden tekrar çarpılmaz. Bu değer gelecekteki gerçek tahsilatların garantisi değildir.
+- CSV/JSON yedek sürümü 2; oluşturulma tarihi, çalışma alanı, departman, iptal planı, hatırlatıcı gün sayısı ve lisans koltuklarını korur. Eski sürüm yedekleri de okunur; eski dosyada bulunmayan alanlar varsayılan değer alır. Bozuk kayıtlar sessizce atlanmaz. Arayüzden içe aktarma mevcut davranışına uygun olarak seçili çalışma alanına yapılır; başka çalışma alanında kullanılan kayıt ID'si üzerine yazılmaz.
+- Gmail yetkileri çalışma alanına özel dizinlerde saklanır. Önceki ortak `google_tokens/StoredCredential` dosyası hiçbir çalışma alanına taşınmaz veya yeniden kullanılmaz. Her çalışma alanında yeniden Google onayı gerekir. Çıkış yalnızca o çalışma alanının Google oturumunu siler; hesap silme aynı alana ait yerel Gmail yetkisini ve hatırlatıcı geçmişini de temizler.
+- Uygulama açıkken aktif çalışma alanının hatırlatıcıları 60 saniyede bir, hesabın saat dilimiyle kontrol edilir. Yenileme ve iptal bildirimleri seçilen gün sayısına göre ayrı değerlendirilir; geçmiş iptal planları sonraki açılışta yakalanır. Aynı kayıt/olay/tarih/hatırlatma ayarı için tekrar gönderim uygulama yeniden başlatıldığında da önlenir. Tarih veya gün ayarı değişirse yeni bildirim oluşabilir. Pasif kayıtlar ve diğer çalışma alanları bildirim üretmez.
+- Düzenli bildirimler SQLite ve işletim sisteminin sistem tepsisi desteğini gerektirir. Oturum kapatıldığında kontrol durur; uygulama tamamen kapalıyken bildirim çalışmaz. İşletim sistemi bildirimi bastırabilir; kayıtlı teslim durumu kullanıcının bildirimi okuduğunu göstermez.
+- `ui` paketindeki ekranlar ve olay işleyicileri değiştirilmedi. Bu nedenle mevcut 7 günlük açılış özeti ve arayüzdeki sabit %17 yıllığa geçiş aksiyonu aynen durur; açılış özeti yeni zamanlanmış hatırlatıcılardan bağımsızdır. Bu arayüz davranışlarının değiştirilmesi ayrı bir çalışmadır.
+
+Regresyon testleri fiyat koruma, eski/yeni yedekler, özel karakterler, çalışma alanı izolasyonu, ay sonu/artık yıl yenilemeleri, Gmail oturum ayrımı ve hatırlatıcı teslim geçmişini kapsar. Gerçek Google OAuth ve işletim sistemi bildirim görünümü bu otomatik testlerin kapsamı dışındadır.

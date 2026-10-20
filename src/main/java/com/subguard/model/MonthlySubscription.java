@@ -32,9 +32,12 @@ public class MonthlySubscription extends Subscription {
 
     @Override
     public LocalDate getNextBillingDate(LocalDate referenceDate) {
-        LocalDate nextDate = getBillingStartDate();
-        while (nextDate.isBefore(referenceDate)) {
-            nextDate = nextDate.plusMonths(1);
+        LocalDate start = getBillingStartDate();
+        long months = Math.max(0, java.time.temporal.ChronoUnit.MONTHS.between(
+                java.time.YearMonth.from(start), java.time.YearMonth.from(referenceDate)));
+        LocalDate nextDate = start.plusMonths(months);
+        if (nextDate.isBefore(referenceDate)) {
+            nextDate = start.plusMonths(months + 1);
         }
         return nextDate;
     }

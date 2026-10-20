@@ -112,19 +112,45 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
         if (entity.getWorkspaceId() == null || entity.getWorkspaceId().isBlank() || "default".equals(entity.getWorkspaceId())) {
             entity.setWorkspaceId(currentWorkspaceId);
         }
+        if (!currentWorkspaceId.equals(entity.getWorkspaceId())) {
+            throw new DataPersistenceException("Başka çalışma alanına kayıt yazılamaz.");
+        }
         if (!sqliteAvailable) {
+            FinancialRecord existing = fallbackCache.get(entity.getId());
+            if (existing != null && !currentWorkspaceId.equals(existing.getWorkspaceId())) {
+                throw new DataPersistenceException("Kayıt ID başka çalışma alanında kullanılıyor.");
+            }
             fallbackCache.put(entity.getId(), entity);
             saveToFallbackFile();
             return entity;
         }
 
         String sql = """
-                INSERT OR REPLACE INTO financial_records
+                INSERT INTO financial_records
                 (id, record_type, title, base_amount, currency, category, created_at, event_date,
                  active, email_or_vendor, discount_percent, workspace_id, department,
                  cancellation_planned, planned_cancellation_date, cancellation_reason,
                  reminder_days_before, license_total_seats, license_used_seats)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                record_type = excluded.record_type,
+                title = excluded.title,
+                base_amount = excluded.base_amount,
+                currency = excluded.currency,
+                category = excluded.category,
+                created_at = excluded.created_at,
+                event_date = excluded.event_date,
+                active = excluded.active,
+                email_or_vendor = excluded.email_or_vendor,
+                discount_percent = excluded.discount_percent,
+                department = excluded.department,
+                cancellation_planned = excluded.cancellation_planned,
+                planned_cancellation_date = excluded.planned_cancellation_date,
+                cancellation_reason = excluded.cancellation_reason,
+                reminder_days_before = excluded.reminder_days_before,
+                license_total_seats = excluded.license_total_seats,
+                license_used_seats = excluded.license_used_seats
+                WHERE financial_records.workspace_id = excluded.workspace_id
                 """;
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -168,10 +194,8 @@ public class SqliteFinancialRepository implements Repository<FinancialRecord, St
                 ps.setInt(19, 1);
             }
 
-            ps.executeUpdate();
-            sqliteMemoryCache.remove(currentWorkspaceId);
-            if (entity.getWorkspaceId() != null) {
-                sqliteMemoryCache.remove(entity.getWorkspaceId());
+            if (ps.executeUpdate() == 0) {
+                throw new DataPersistenceException("Kayıt ID başka çalışma alanında kullanılıyor.");
             }
             return entity;
         } catch (SQLException e) {

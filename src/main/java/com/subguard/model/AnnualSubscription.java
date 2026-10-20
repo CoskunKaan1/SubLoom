@@ -59,9 +59,11 @@ public class AnnualSubscription extends Subscription {
 
     @Override
     public LocalDate getNextBillingDate(LocalDate referenceDate) {
-        LocalDate nextDate = getBillingStartDate();
-        while (nextDate.isBefore(referenceDate)) {
-            nextDate = nextDate.plusYears(1);
+        LocalDate start = getBillingStartDate();
+        long years = Math.max(0, (long) referenceDate.getYear() - start.getYear());
+        LocalDate nextDate = start.plusYears(years);
+        if (nextDate.isBefore(referenceDate)) {
+            nextDate = start.plusYears(years + 1);
         }
         return nextDate;
     }

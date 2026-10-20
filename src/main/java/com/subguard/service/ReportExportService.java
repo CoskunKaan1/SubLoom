@@ -1,301 +1,242 @@
 package com.subguard.service;
 
+import com.google.gson.*;
 import com.subguard.exception.DataPersistenceException;
 import com.subguard.model.*;
 import com.subguard.pattern.strategy.ExchangeRateProvider;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.UUID;
 
-/**
- * Exportable arayüzünü kullanarak tüm abonelik ve harcamaları CSV veya JSON dosyasına aktaran
- * ve yedek dosyalarından (CSV / JSON) geri yükleme (Import) yapan servis.
- */
+/** Versioned, lossless financial-record backups; reads legacy CSV and JSON backups too. */
 public class ReportExportService {
+    private static final Gson JSON = new GsonBuilder().setPrettyPrinting()
+            .setStrictness(Strictness.STRICT).create();
+    private static final String[] KEYS = {"id", "title", "type", "category", "amount", "currency",
+            "monthlyCostTRY", "cycle", "date", "emailOrVendor", "active", "discountPercent",
+            "createdAt", "workspaceId", "department", "cancellationPlanned", "plannedCancellationDate",
+            "cancellationReason", "reminderDaysBefore", "licenseTotalSeats", "licenseUsedSeats", "schemaVersion"};
+    private static final String HEADER = "ID,Baslik,Tur,Kategori,OrijinalTutar,ParaBirimi,AylikTLKarsiligi,PeriyotKodu,Tarih,EpostaVeyaSatici,Aktif,IndirimYuzdesi,OlusturulmaTarihi,CalismaAlani,Departman,IptalPlanlandi,IptalTarihi,IptalNedeni,HatirlatmaGun,LisansToplam,LisansKullanilan,Surum";
 
-    public void exportToCsv(List<FinancialRecord> records, ExchangeRateProvider rateProvider, Path targetPath) {
-        List<String> lines = new ArrayList<>();
-        lines.add("ID,Baslik,Tur,Kategori,OrijinalTutar,ParaBirimi,AylikTLKarsiligi,PeriyotKodu,Tarih,EpostaVeyaSatici,Aktif,IndirimYuzdesi");
+    public void exportToCsv(List<FinancialRecord> records, ExchangeRateProvider rates, Path path) {
+        StringBuilder csv = new StringBuilder(HEADER).append('\n');
         for (FinancialRecord record : records) {
-            String baseRow = record.toCsvRow() + "," + record.calculateMonthlyCostInTRY(rateProvider).toPlainString();
-            String extra;
-            if (record instanceof AnnualSubscription annual) {
-                String escapedEmail = "\"" + annual.getAssociatedEmail().replace("\"", "\"\"") + "\"";
-                extra = String.join(",",
-                        BillingCycle.ANNUAL.name(),
-                        annual.getBillingStartDate().toString(),
-                        escapedEmail,
-                        String.valueOf(annual.isActive()),
-                        annual.getDiscountPercent().toPlainString()
-                );
-            } else if (record instanceof MonthlySubscription monthly) {
-                String escapedEmail = "\"" + monthly.getAssociatedEmail().replace("\"", "\"\"") + "\"";
-                extra = String.join(",",
-                        BillingCycle.MONTHLY.name(),
-                        monthly.getBillingStartDate().toString(),
-                        escapedEmail,
-                        String.valueOf(monthly.isActive()),
-                        "0"
-                );
-            } else if (record instanceof OneTimeExpense exp) {
-                String escapedVendor = "\"" + exp.getVendor().replace("\"", "\"\"") + "\"";
-                extra = String.join(",",
-                        BillingCycle.ONE_TIME.name(),
-                        exp.getPurchaseDate().toString(),
-                        escapedVendor,
-                        "true",
-                        "0"
-                );
-            } else {
-                extra = "MONTHLY," + LocalDate.now() + ",\"Belirtilmedi\",true,0";
+            JsonObject object = toJson(record, rates);
+            for (int i = 0; i < KEYS.length; i++) {
+                if (i > 0) csv.append(',');
+                csv.append('"').append(object.get(KEYS[i]).getAsString().replace("\"", "\"\""))
+                        .append('"');
             }
-            lines.add(baseRow + "," + extra);
+            csv.append('\n');
         }
-        try {
-            Files.write(targetPath, lines, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new DataPersistenceException("CSV dışa aktarma hatası: " + e.getMessage(), e);
-        }
+        writeBackup(path, csv.toString());
     }
 
-    public void exportToJson(List<FinancialRecord> records, ExchangeRateProvider rateProvider, Path targetPath) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("[\n");
-        for (int i = 0; i < records.size(); i++) {
-            FinancialRecord r = records.get(i);
-            String baseJson = r.toJsonString();
-            String cycleCode = "MONTHLY";
-            String dateStr = LocalDate.now().toString();
-            String emailOrVendor = "Belirtilmedi";
-            boolean active = true;
-            BigDecimal discount = BigDecimal.ZERO;
-
-            if (r instanceof AnnualSubscription annual) {
-                cycleCode = BillingCycle.ANNUAL.name();
-                dateStr = annual.getBillingStartDate().toString();
-                emailOrVendor = annual.getAssociatedEmail();
-                active = annual.isActive();
-                discount = annual.getDiscountPercent();
-            } else if (r instanceof MonthlySubscription monthly) {
-                cycleCode = BillingCycle.MONTHLY.name();
-                dateStr = monthly.getBillingStartDate().toString();
-                emailOrVendor = monthly.getAssociatedEmail();
-                active = monthly.isActive();
-            } else if (r instanceof OneTimeExpense exp) {
-                cycleCode = BillingCycle.ONE_TIME.name();
-                dateStr = exp.getPurchaseDate().toString();
-                emailOrVendor = exp.getVendor();
-            }
-
-            String enriched = baseJson.substring(0, baseJson.length() - 1)
-                    + ",\"monthlyCostTRY\":" + r.calculateMonthlyCostInTRY(rateProvider).toPlainString()
-                    + ",\"cycle\":\"" + cycleCode + "\""
-                    + ",\"date\":\"" + dateStr + "\""
-                    + ",\"emailOrVendor\":\"" + emailOrVendor.replace("\"", "\\\"") + "\""
-                    + ",\"active\":" + active
-                    + ",\"discountPercent\":" + discount.toPlainString()
-                    + "}";
-            sb.append("  ").append(enriched);
-            if (i < records.size() - 1) {
-                sb.append(",");
-            }
-            sb.append("\n");
-        }
-        sb.append("]\n");
-        try {
-            Files.writeString(targetPath, sb.toString(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new DataPersistenceException("JSON dışa aktarma hatası: " + e.getMessage(), e);
-        }
+    public void exportToJson(List<FinancialRecord> records, ExchangeRateProvider rates, Path path) {
+        JsonArray array = new JsonArray();
+        records.forEach(record -> array.add(toJson(record, rates)));
+        writeBackup(path, JSON.toJson(array));
     }
 
-    /**
-     * Dışa aktarılmış bir SubGuard CSV yedek dosyasından finansal kayıtları geri yükler.
-     */
-    public List<FinancialRecord> importFromCsv(Path sourcePath) {
-        List<FinancialRecord> imported = new ArrayList<>();
-        try {
-            List<String> lines = Files.readAllLines(sourcePath, StandardCharsets.UTF_8);
-            for (int i = 0; i < lines.size(); i++) {
-                String line = lines.get(i).trim();
-                if (line.isEmpty() || (i == 0 && line.toLowerCase( java.util.Locale.ROOT).startsWith("id,"))) {
-                    continue;
-                }
-                List<String> cols = splitCsvRow(line);
-                if (cols.size() < 6) {
-                    continue;
-                }
-                String id = cols.get(0).trim();
-                String title = cols.get(1).trim();
-                String typeLabel = cols.get(2).trim();
-                Category category = parseCategorySafe(cols.get(3).trim());
-                BigDecimal amount = new BigDecimal(cols.get(4).trim());
-                Currency currency = parseCurrencySafe(cols.get(5).trim());
-
-                BillingCycle cycle = parseCycleFromCodeOrLabel(
-                        cols.size() >= 8 ? cols.get(7).trim() : "", typeLabel);
-                LocalDate date = cols.size() >= 9 ? parseDateSafe(cols.get(8).trim()) : LocalDate.now();
-                String emailOrVendor = cols.size() >= 10 ? cols.get(9).trim() : "Belirtilmedi";
-                boolean active = cols.size() < 11 || Boolean.parseBoolean(cols.get(10).trim());
-                BigDecimal discount = cols.size() >= 12 ? parseBigDecimalSafe(cols.get(11).trim()) : BigDecimal.ZERO;
-
-                imported.add(buildRecord(id, title, amount, currency, category, cycle, date, active, emailOrVendor, discount));
-            }
-        } catch (Exception e) {
-            throw new DataPersistenceException("CSV yedek dosyası içe aktarılamadı: " + e.getMessage(), e);
-        }
-        return imported;
+    private JsonObject toJson(FinancialRecord record, ExchangeRateProvider rates) {
+        JsonObject o = new JsonObject();
+        o.addProperty("schemaVersion", 2);
+        o.addProperty("id", record.getId());
+        o.addProperty("title", record.getTitle());
+        o.addProperty("type", record.getRecordTypeLabel());
+        o.addProperty("category", record.getCategory().name());
+        o.addProperty("amount", record.getBaseAmount());
+        o.addProperty("currency", record.getCurrency().name());
+        o.addProperty("monthlyCostTRY", record.calculateMonthlyCostInTRY(rates));
+        o.addProperty("createdAt", record.getCreatedAt().toString());
+        o.addProperty("workspaceId", record.getWorkspaceId());
+        o.addProperty("department", record.getDepartment());
+        Subscription sub = record instanceof Subscription s ? s : null;
+        o.addProperty("cycle", sub == null ? "ONE_TIME" : sub.getBillingCycle().name());
+        o.addProperty("date", (sub == null ? ((OneTimeExpense) record).getPurchaseDate()
+                : sub.getBillingStartDate()).toString());
+        o.addProperty("emailOrVendor", sub == null ? ((OneTimeExpense) record).getVendor() : sub.getAssociatedEmail());
+        o.addProperty("active", sub == null || sub.isActive());
+        o.addProperty("discountPercent", record instanceof AnnualSubscription a ? a.getDiscountPercent() : BigDecimal.ZERO);
+        o.addProperty("cancellationPlanned", sub != null && sub.isCancellationPlanned());
+        o.addProperty("plannedCancellationDate", sub == null || sub.getPlannedCancellationDate() == null
+                ? "" : sub.getPlannedCancellationDate().toString());
+        o.addProperty("cancellationReason", sub == null ? "" : sub.getCancellationReason());
+        o.addProperty("reminderDaysBefore", sub == null ? 3 : sub.getReminderDaysBefore());
+        o.addProperty("licenseTotalSeats", sub == null ? 1 : sub.getLicenseTotalSeats());
+        o.addProperty("licenseUsedSeats", sub == null ? 1 : sub.getLicenseUsedSeats());
+        return o;
     }
 
-    /**
-     * Dışa aktarılmış bir SubGuard JSON yedek dosyasından finansal kayıtları geri yükler.
-     */
-    public List<FinancialRecord> importFromJson(Path sourcePath) {
-        List<FinancialRecord> imported = new ArrayList<>();
+    public List<FinancialRecord> importFromJson(Path path) {
         try {
-            String content = Files.readString(sourcePath, StandardCharsets.UTF_8);
-            Matcher objMatcher = Pattern.compile("\\{([^}]+)}").matcher(content);
-            while (objMatcher.find()) {
-                String body = objMatcher.group(1);
-                String id = extractJsonString(body, "id", UUIDFromNow());
-                String title = extractJsonString(body, "title", "");
-                if (title.isBlank()) {
-                    continue;
-                }
-                String typeLabel = extractJsonString(body, "type", "Aylık Abonelik");
-                String cycleCode = extractJsonString(body, "cycle", "");
-                Category category = parseCategorySafe(extractJsonString(body, "category", "OTHER"));
-                Currency currency = parseCurrencySafe(extractJsonString(body, "currency", "TRY"));
-                BigDecimal amount = parseBigDecimalSafe(extractJsonNumber(body, "amount", "0"));
-                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
-                    continue;
-                }
-                LocalDate date = parseDateSafe(extractJsonString(body, "date", LocalDate.now().toString()));
-                String emailOrVendor = extractJsonString(body, "emailOrVendor", "Belirtilmedi");
-                boolean active = Boolean.parseBoolean(extractJsonNumber(body, "active", "true"));
-                BigDecimal discount = parseBigDecimalSafe(extractJsonNumber(body, "discountPercent", "0"));
-                BillingCycle cycle = parseCycleFromCodeOrLabel(cycleCode, typeLabel);
-
-                imported.add(buildRecord(id, title, amount, currency, category, cycle, date, active, emailOrVendor, discount));
-            }
+            JsonElement root = JSON.fromJson(Files.readString(path, StandardCharsets.UTF_8), JsonElement.class);
+            if (root == null || !root.isJsonArray()) throw new IllegalArgumentException("JSON dizi olmalıdır.");
+            List<FinancialRecord> result = new ArrayList<>();
+            for (JsonElement item : root.getAsJsonArray()) result.add(fromJson(item.getAsJsonObject()));
+            validateUniqueIds(result);
+            return result;
         } catch (Exception e) {
             throw new DataPersistenceException("JSON yedek dosyası içe aktarılamadı: " + e.getMessage(), e);
         }
-        return imported;
     }
 
-    private FinancialRecord buildRecord(String id, String title, BigDecimal amount, Currency currency,
-                                        Category category, BillingCycle cycle, LocalDate date,
-                                        boolean active, String emailOrVendor, BigDecimal discount) {
-        String safeId = (id == null || id.isBlank()) ? UUIDFromNow() : id;
-        return switch (cycle) {
-            case MONTHLY -> new MonthlySubscription(
-                    safeId, title, amount, currency, category, LocalDate.now(), date, active, emailOrVendor);
-            case ANNUAL -> new AnnualSubscription(
-                    safeId, title, amount, currency, category, LocalDate.now(), date, active, emailOrVendor, discount);
-            case ONE_TIME -> new OneTimeExpense(
-                    safeId, title, amount, currency, category, LocalDate.now(), date, emailOrVendor);
-        };
-    }
-
-    private static List<String> splitCsvRow(String line) {
-        List<String> result = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inQuotes = false;
-        for (int i = 0; i < line.length(); i++) {
-            char ch = line.charAt(i);
-            if (ch == '"') {
-                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
-                    current.append('"');
-                    i++;
-                } else {
-                    inQuotes = !inQuotes;
+    public List<FinancialRecord> importFromCsv(Path path) {
+        try {
+            String content = Files.readString(path, StandardCharsets.UTF_8);
+            if (content.startsWith("\uFEFF")) content = content.substring(1);
+            List<List<String>> rows = parseCsv(content);
+            List<FinancialRecord> result = new ArrayList<>();
+            for (int index = 0; index < rows.size(); index++) {
+                List<String> row = rows.get(index);
+                if (index == 0 && row.get(0).equalsIgnoreCase("ID")) continue;
+                if (row.size() < 6 || row.size() > KEYS.length) {
+                    throw new IllegalArgumentException("Geçersiz CSV sütun sayısı, kayıt: " + (index + 1));
                 }
-            } else if (ch == ',' && !inQuotes) {
-                result.add(current.toString());
-                current.setLength(0);
-            } else {
-                current.append(ch);
+                JsonObject object = new JsonObject();
+                for (int i = 0; i < row.size(); i++) object.addProperty(KEYS[i], row.get(i));
+                result.add(fromJson(object));
+            }
+            validateUniqueIds(result);
+            return result;
+        } catch (Exception e) {
+            throw new DataPersistenceException("CSV yedek dosyası içe aktarılamadı: " + e.getMessage(), e);
+        }
+    }
+
+    private FinancialRecord fromJson(JsonObject o) {
+        int version = integer(o, "schemaVersion", 1);
+        if (version < 1 || version > 2) throw new IllegalArgumentException("Desteklenmeyen yedek sürümü: " + version);
+        if (version == 2) {
+            for (String key : KEYS) {
+                if (!o.has(key) || o.get(key).isJsonNull()) throw new IllegalArgumentException("Eksik alan: " + key);
             }
         }
-        result.add(current.toString());
-        return result;
-    }
-
-    private static String extractJsonString(String objBody, String key, String defaultVal) {
-        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\\"|[^\"])*)\"").matcher(objBody);
-        if (m.find()) {
-            return m.group(1).replace("\\\"", "\"");
+        String id = value(o, "id", UUID.randomUUID().toString());
+        if (id.isBlank()) throw new IllegalArgumentException("Boş kayıt ID.");
+        String title = value(o, "title", "");
+        BigDecimal amount = new BigDecimal(value(o, "amount", "0"));
+        Currency currency = Currency.valueOf(value(o, "currency", "TRY"));
+        Category category = Category.valueOf(value(o, "category", "OTHER"));
+        String cycleValue = value(o, "cycle", "");
+        BillingCycle cycle = cycleValue.isBlank() ? legacyCycle(value(o, "type", "")) : BillingCycle.valueOf(cycleValue);
+        LocalDate date = LocalDate.parse(value(o, "date", LocalDate.now().toString()));
+        LocalDate created = LocalDate.parse(value(o, "createdAt", date.toString()));
+        String email = value(o, "emailOrVendor", "Belirtilmedi");
+        boolean active = bool(o, "active", true);
+        BigDecimal discount = new BigDecimal(value(o, "discountPercent", "0"));
+        if (discount.signum() < 0 || discount.compareTo(new BigDecimal("100")) >= 0) {
+            throw new IllegalArgumentException("Geçersiz indirim oranı.");
         }
-        return defaultVal;
-    }
-
-    private static String extractJsonNumber(String objBody, String key, String defaultVal) {
-        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*([^,\\s}]+)").matcher(objBody);
-        if (m.find()) {
-            return m.group(1).replace("\"", "").trim();
-        }
-        return defaultVal;
-    }
-
-    private static Category parseCategorySafe(String raw) {
-        try {
-            return Category.valueOf(raw.toUpperCase(java.util.Locale.ROOT));
-        } catch (Exception e) {
-            return Category.OTHER;
-        }
-    }
-
-    private static Currency parseCurrencySafe(String raw) {
-        try {
-            return Currency.valueOf(raw.toUpperCase(java.util.Locale.ROOT));
-        } catch (Exception e) {
-            return Currency.TRY;
-        }
-    }
-
-    private static BillingCycle parseCycleFromCodeOrLabel(String code, String label) {
-        if (code != null && !code.isBlank()) {
-            try {
-                return BillingCycle.valueOf(code.toUpperCase(java.util.Locale.ROOT));
-            } catch (Exception ignored) {
+        FinancialRecord record = switch (cycle) {
+            case MONTHLY -> new MonthlySubscription(id, title, amount, currency, category, created, date, active, email);
+            case ANNUAL -> new AnnualSubscription(id, title, amount, currency, category, created, date, active, email, discount);
+            case ONE_TIME -> new OneTimeExpense(id, title, amount, currency, category, created, date, email);
+        };
+        record.setWorkspaceId(value(o, "workspaceId", "default"));
+        record.setDepartment(value(o, "department", "Genel"));
+        if (record instanceof Subscription sub) {
+            sub.setCancellationPlanned(bool(o, "cancellationPlanned", false));
+            String cancellationDate = value(o, "plannedCancellationDate", "");
+            sub.setPlannedCancellationDate(cancellationDate.isBlank() ? null : LocalDate.parse(cancellationDate));
+            sub.setCancellationReason(value(o, "cancellationReason", ""));
+            int days = integer(o, "reminderDaysBefore", 3);
+            int total = integer(o, "licenseTotalSeats", 1);
+            int used = integer(o, "licenseUsedSeats", 1);
+            if (days < 0 || days > 60 || total < 1 || used < 0 || used > total) {
+                throw new IllegalArgumentException("Geçersiz hatırlatıcı veya lisans bilgisi.");
             }
+            sub.setReminderDaysBefore(days);
+            sub.setLicenseTotalSeats(total);
+            sub.setLicenseUsedSeats(used);
         }
-        String lower = label == null ? "" : label.toLowerCase(java.util.Locale.ROOT);
-        if (lower.contains("yıllık") || lower.contains("yillik") || lower.contains("annual")) {
-            return BillingCycle.ANNUAL;
+        return record;
+    }
+
+    private static String value(JsonObject o, String key, String fallback) {
+        return !o.has(key) || o.get(key).isJsonNull() ? fallback : o.get(key).getAsString();
+    }
+
+    private static int integer(JsonObject o, String key, int fallback) {
+        return Integer.parseInt(value(o, key, Integer.toString(fallback)));
+    }
+
+    private static boolean bool(JsonObject o, String key, boolean fallback) {
+        String raw = value(o, key, Boolean.toString(fallback));
+        if (!raw.equalsIgnoreCase("true") && !raw.equalsIgnoreCase("false")) {
+            throw new IllegalArgumentException("Geçersiz boolean alanı: " + key);
         }
-        if (lower.contains("tek") || lower.contains("one")) {
-            return BillingCycle.ONE_TIME;
-        }
+        return Boolean.parseBoolean(raw);
+    }
+
+    private static BillingCycle legacyCycle(String label) {
+        String lower = label.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("yıllık") || lower.contains("yillik") || lower.contains("annual")) return BillingCycle.ANNUAL;
+        if (lower.contains("tek") || lower.contains("one")) return BillingCycle.ONE_TIME;
         return BillingCycle.MONTHLY;
     }
 
-    private static LocalDate parseDateSafe(String raw) {
-        try {
-            return LocalDate.parse(raw);
-        } catch (Exception e) {
-            return LocalDate.now();
+    private static void validateUniqueIds(List<FinancialRecord> records) {
+        var ids = new java.util.HashSet<String>();
+        for (FinancialRecord record : records) {
+            if (!ids.add(record.getId())) throw new IllegalArgumentException("Yinelenen kayıt ID: " + record.getId());
         }
     }
 
-    private static BigDecimal parseBigDecimalSafe(String raw) {
-        try {
-            return new BigDecimal(raw);
-        } catch (Exception e) {
-            return BigDecimal.ZERO;
+    /** RFC-style quoted fields, including embedded newlines, commas and doubled quotes. */
+    private static List<List<String>> parseCsv(String text) {
+        List<List<String>> rows = new ArrayList<>();
+        List<String> row = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean quoted = false;
+        boolean closedQuote = false;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (quoted) {
+                if (ch == '"') {
+                    if (i + 1 < text.length() && text.charAt(i + 1) == '"') { field.append('"'); i++; }
+                    else { quoted = false; closedQuote = true; }
+                } else field.append(ch);
+            } else if (ch == ',' || ch == '\n' || ch == '\r') {
+                row.add(field.toString()); field.setLength(0); closedQuote = false;
+                if (ch != ',') {
+                    if (!(row.size() == 1 && row.get(0).isBlank())) rows.add(row);
+                    row = new ArrayList<>();
+                    if (ch == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
+                }
+            } else if (ch == '"' && field.length() == 0 && !closedQuote) {
+                quoted = true;
+            } else {
+                if (closedQuote || ch == '"') throw new IllegalArgumentException("Geçersiz CSV tırnakları.");
+                field.append(ch);
+            }
         }
+        if (quoted) throw new IllegalArgumentException("Kapatılmamış CSV tırnağı.");
+        if (!row.isEmpty() || field.length() > 0 || closedQuote) {
+            row.add(field.toString()); rows.add(row);
+        }
+        return rows;
     }
 
-    private static String UUIDFromNow() {
-        return java.util.UUID.randomUUID().toString().substring(0, 8);
+    private static void writeBackup(Path path, String content) {
+        Path temporary = null;
+        try {
+            Path target = path.toAbsolutePath();
+            temporary = Files.createTempFile(target.getParent(), ".subguard-backup-", ".tmp");
+            Files.writeString(temporary, content, StandardCharsets.UTF_8);
+            try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+            catch (AtomicMoveNotSupportedException e) { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING); }
+        } catch (Exception e) {
+            throw new DataPersistenceException("Yedek dosyası yazılamadı: " + e.getMessage(), e);
+        } finally {
+            if (temporary != null) {
+                try { Files.deleteIfExists(temporary); } catch (java.io.IOException ignored) { }
+            }
+        }
     }
 }

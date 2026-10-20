@@ -7,6 +7,8 @@ import com.subguard.model.Currency;
 import com.subguard.model.UserAccount;
 import com.subguard.pattern.singleton.AppConfigManager;
 import com.subguard.service.AccountSecurityService;
+import com.subguard.service.WorkspaceCredentialStore;
+import com.subguard.service.FileReminderDeliveryStore;
 import com.subguard.service.LegalContractService;
 import com.subguard.service.LegalContractService.ContractDocument;
 
@@ -26,6 +28,7 @@ public class AccountRepository {
     public static final String LEGACY_COMPANY_WORKSPACE_ID = "legacy-company";
 
     private final String jdbcUrl;
+    private final Path appDataDir;
     private boolean sqliteAvailable = false;
     private final Map<String, UserAccount> fallbackAccounts = new LinkedHashMap<>();
     private final List<AgreementAcceptance> fallbackAcceptances = new ArrayList<>();
@@ -36,6 +39,7 @@ public class AccountRepository {
 
     public AccountRepository(Path dbFilePath) {
         this.jdbcUrl = "jdbc:sqlite:" + dbFilePath.toAbsolutePath();
+        this.appDataDir = dbFilePath.toAbsolutePath().getParent();
         initializeTablesAndMigrate();
     }
 
@@ -404,6 +408,12 @@ public class AccountRepository {
     }
 
     public void deleteAccountAndData(String accountId) {
+        try {
+            WorkspaceCredentialStore.deleteGmailCredential(appDataDir, accountId);
+            java.nio.file.Files.deleteIfExists(FileReminderDeliveryStore.fileFor(appDataDir, accountId));
+        } catch (java.io.IOException ex) {
+            throw new DataPersistenceException("Yerel oturum veya hatırlatıcı verileri silinemedi; hesap silme durduruldu.", ex);
+        }
         if (!sqliteAvailable) {
             fallbackAccounts.remove(accountId);
             fallbackAcceptances.removeIf(a -> a.getAccountId().equals(accountId));
