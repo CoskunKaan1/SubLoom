@@ -6,141 +6,105 @@ import com.subguard.model.Subscription;
 import com.subguard.pattern.observer.BudgetObserver;
 import com.subguard.service.BudgetAnalysisService;
 import com.subguard.util.I18n;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Şirket Yönetimi (AccountType.COMPANY) Arayüzüne Özel Modül:
+ * Şirket Yönetimi (AccountType.COMPANY) Arayüzüne Özel JavaFX Modülü:
  * 1. Kurumsal Lisans Koltukları ve Kullanım Doluluğu (Seat Utilization)
  * 2. Departman / Ekip Bazlı Aylık ve Yıllık Maliyet Dağılımı
  */
-public class CompanyLicenseAndDeptPanel extends JPanel implements BudgetObserver {
+public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
 
     private final BudgetAnalysisService budgetService;
     private final Runnable onDataModified;
-    private final List<Runnable> themeUpdaters = new ArrayList<>();
 
-    private final JPanel licenseListContainer = new JPanel();
-    private final JPanel deptListContainer = new JPanel();
-    private final JLabel lblLicenseSummaryBanner = new JLabel();
+    private final VBox licenseListContainer = new VBox(8);
+    private final VBox deptListContainer = new VBox(8);
+    private final Label lblLicenseSummaryBanner = new Label();
 
     public CompanyLicenseAndDeptPanel(BudgetAnalysisService budgetService, Runnable onDataModified) {
+        super(16);
         this.budgetService = budgetService;
         this.onDataModified = onDataModified;
 
-        setLayout(new GridLayout(1, 2, 16, 0));
-        setBorder(new EmptyBorder(4, 0, 4, 0));
-        setOpaque(false);
+        setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        add(createLicenseUtilizationCard());
-        add(createDepartmentBreakdownCard());
+        VBox leftCard = createLicenseUtilizationCard();
+        VBox rightCard = createDepartmentBreakdownCard();
+        HBox.setHgrow(leftCard, Priority.ALWAYS);
+        HBox.setHgrow(rightCard, Priority.ALWAYS);
 
-        applyThemeStyles();
+        getChildren().addAll(leftCard, rightCard);
+        refreshContent();
     }
 
-    private JPanel createLicenseUtilizationCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 12));
+    private VBox createLicenseUtilizationCard() {
+        VBox card = new VBox(12);
+        card.getStyleClass().add("surface-card");
+        card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        JPanel header = new JPanel(new BorderLayout(0, 8));
-        header.setOpaque(false);
-
-        JPanel titleStack = new JPanel(new GridLayout(2, 1, 0, 2));
-        titleStack.setOpaque(false);
-        JLabel title = new JLabel(I18n.trEn("LİSANS KOLTUKLARI VE KULLANIM DOLULUĞU", "LICENSE SEATS & UTILIZATION"));
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
-        JLabel sub = new JLabel(I18n.trEn("Şirket aboneliklerindeki toplam koltuk (seat) kapasitesi ve aktif kullanım durumu",
+        VBox header = new VBox(6);
+        Label title = new Label(I18n.trEn("LİSANS KOLTUKLARI VE KULLANIM DOLULUĞU", "LICENSE SEATS & UTILIZATION"));
+        title.getStyleClass().add("section-title");
+        Label sub = new Label(I18n.trEn("Şirket aboneliklerindeki toplam koltuk (seat) kapasitesi ve aktif kullanım durumu",
                 "Total license seat capacity and active utilization across company subscriptions"));
-        sub.setFont(sub.getFont().deriveFont(Font.PLAIN, 11.5f));
-        titleStack.add(title);
-        titleStack.add(sub);
+        sub.getStyleClass().add("page-subtitle");
 
-        JPanel banner = new JPanel(new BorderLayout());
-        lblLicenseSummaryBanner.setFont(lblLicenseSummaryBanner.getFont().deriveFont(Font.BOLD, 12f));
-        banner.add(lblLicenseSummaryBanner, BorderLayout.WEST);
+        lblLicenseSummaryBanner.getStyleClass().add("badge-info");
+        lblLicenseSummaryBanner.setMaxWidth(Double.MAX_VALUE);
+        lblLicenseSummaryBanner.setPadding(new Insets(8, 12, 8, 12));
 
-        header.add(titleStack, BorderLayout.NORTH);
-        header.add(banner, BorderLayout.SOUTH);
+        header.getChildren().addAll(title, sub, lblLicenseSummaryBanner);
 
-        licenseListContainer.setLayout(new BoxLayout(licenseListContainer, BoxLayout.Y_AXIS));
-        licenseListContainer.setOpaque(false);
+        ScrollPane scroll = new ScrollPane(licenseListContainer);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
-        JScrollPane scroll = new JScrollPane(licenseListContainer);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.getVerticalScrollBar().setUnitIncrement(14);
-
-        card.add(header, BorderLayout.NORTH);
-        card.add(scroll, BorderLayout.CENTER);
-
-        themeUpdaters.add(() -> {
-            ThemePalette.styleCard(card, 16, 16, 18, 16, 18);
-            title.setForeground(ThemePalette.textPrimary());
-            sub.setForeground(ThemePalette.textMuted());
-            ThemePalette.styleTintedBox(banner, 12, ThemePalette.info(), 10, 14, 10, 14);
-            lblLicenseSummaryBanner.setForeground(ThemePalette.info());
-        });
-
+        card.getChildren().addAll(header, scroll);
         return card;
     }
 
-    private JPanel createDepartmentBreakdownCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 12));
+    private VBox createDepartmentBreakdownCard() {
+        VBox card = new VBox(12);
+        card.getStyleClass().add("surface-card");
+        card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        JPanel header = new JPanel(new GridLayout(2, 1, 0, 2));
-        header.setOpaque(false);
-        JLabel title = new JLabel(I18n.trEn("DEPARTMAN VE EKİP MALİYET DAĞILIMI", "DEPARTMENT & TEAM COST BREAKDOWN"));
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
-        JLabel sub = new JLabel(I18n.trEn("Hangi departman veya ekip için aylık ve yıllık ne kadar yazılım bütçesi ayrılıyor?",
+        VBox header = new VBox(4);
+        Label title = new Label(I18n.trEn("DEPARTMAN VE EKİP MALİYET DAĞILIMI", "DEPARTMENT & TEAM COST BREAKDOWN"));
+        title.getStyleClass().add("section-title");
+        Label sub = new Label(I18n.trEn("Hangi departman veya ekip için aylık ve yıllık ne kadar yazılım bütçesi ayrılıyor?",
                 "Monthly and annual software spend breakdown by department or team"));
-        sub.setFont(sub.getFont().deriveFont(Font.PLAIN, 11.5f));
-        header.add(title);
-        header.add(sub);
+        sub.getStyleClass().add("page-subtitle");
+        header.getChildren().addAll(title, sub);
 
-        deptListContainer.setLayout(new BoxLayout(deptListContainer, BoxLayout.Y_AXIS));
-        deptListContainer.setOpaque(false);
+        ScrollPane scroll = new ScrollPane(deptListContainer);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
-        JScrollPane scroll = new JScrollPane(deptListContainer);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.getVerticalScrollBar().setUnitIncrement(14);
-
-        card.add(header, BorderLayout.NORTH);
-        card.add(scroll, BorderLayout.CENTER);
-
-        themeUpdaters.add(() -> {
-            ThemePalette.styleCard(card, 16, 16, 18, 16, 18);
-            title.setForeground(ThemePalette.textPrimary());
-            sub.setForeground(ThemePalette.textMuted());
-        });
-
+        card.getChildren().addAll(header, scroll);
         return card;
     }
 
     public final void applyThemeStyles() {
-        for (Runnable r : themeUpdaters) {
-            r.run();
-        }
         refreshContent();
     }
 
     public final void refreshContent() {
         populateLicenses();
         populateDepartments();
-        revalidate();
-        repaint();
     }
 
     private void populateLicenses() {
-        licenseListContainer.removeAll();
+        licenseListContainer.getChildren().clear();
         int totalSeats = budgetService.getTotalLicenseSeats();
         int usedSeats = budgetService.getUsedLicenseSeats();
         int idleSeats = Math.max(0, totalSeats - usedSeats);
@@ -160,77 +124,80 @@ public class CompanyLicenseAndDeptPanel extends JPanel implements BudgetObserver
                 .toList();
 
         if (activeSubs.isEmpty()) {
-            JLabel empty = new JLabel(I18n.trEn("Aktif şirket aboneliği bulunmuyor.", "No active company subscriptions."));
-            empty.setForeground(ThemePalette.textMuted());
-            empty.setBorder(new EmptyBorder(20, 4, 20, 4));
-            licenseListContainer.add(empty);
+            Label empty = new Label(I18n.trEn("Aktif şirket aboneliği bulunmuyor.", "No active company subscriptions."));
+            empty.getStyleClass().add("page-subtitle");
+            empty.setPadding(new Insets(16, 4, 16, 4));
+            licenseListContainer.getChildren().add(empty);
             return;
         }
 
         for (Subscription sub : activeSubs) {
-            JPanel item = new JPanel(new BorderLayout(12, 4));
-            ThemePalette.styleElevatedCard(item, 12, 10, 14, 10, 14);
-            item.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+            HBox item = new HBox(12);
+            item.getStyleClass().add("elevated-card");
+            item.setAlignment(Pos.CENTER_LEFT);
 
             int used = sub.getLicenseUsedSeats();
             int total = sub.getLicenseTotalSeats();
             int pct = total > 0 ? Math.round((used * 100f) / total) : 100;
-            Color badgeColor = pct < 60 ? ThemePalette.warning() : ThemePalette.success();
+            String badgeClass = pct < 60 ? "badge-warning" : "badge-success";
 
-            JLabel badge = new JLabel(used + " / " + total + I18n.trEn(" Lisans", " Seats"), SwingConstants.CENTER);
-            badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11.5f));
-            badge.setForeground(badgeColor);
-            badge.setPreferredSize(new Dimension(96, 28));
-            ThemePalette.styleTintedBox(badge, 999, badgeColor, 0, 0, 0, 0);
+            Label badge = new Label(used + " / " + total + I18n.trEn(" Lisans", " Seats"));
+            badge.getStyleClass().add(badgeClass);
+            badge.setMinWidth(96);
+            badge.setAlignment(Pos.CENTER);
 
-            JPanel mid = new JPanel(new GridLayout(2, 1, 0, 2));
-            mid.setOpaque(false);
-            JLabel lblName = new JLabel(sub.getTitle() + "  •  " + sub.getDepartment());
-            lblName.setFont(lblName.getFont().deriveFont(Font.BOLD, 12.5f));
-            lblName.setForeground(ThemePalette.textPrimary());
+            VBox mid = new VBox(2);
+            HBox.setHgrow(mid, Priority.ALWAYS);
+            Label lblName = new Label(sub.getTitle() + "  •  " + sub.getDepartment());
+            lblName.getStyleClass().add("section-title");
 
             BigDecimal monthlyTRY = sub.calculateMonthlyCostInTRY(budgetService.getExchangeRateProvider());
             BigDecimal perSeatTRY = total > 0
                     ? monthlyTRY.divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP)
                     : monthlyTRY;
 
-            JLabel lblMeta = new JLabel(I18n.trEn(
+            Label lblMeta = new Label(I18n.trEn(
                     String.format("Doluluk: %%%d  |  Koltuk Başına Maliyet: %.2f ₺/ay", pct, perSeatTRY),
                     String.format("Utilization: %d%%  |  Cost per Seat: %.2f ₺/mo", pct, perSeatTRY)
             ));
-            lblMeta.setFont(lblMeta.getFont().deriveFont(Font.PLAIN, 11f));
-            lblMeta.setForeground(ThemePalette.textMuted());
+            lblMeta.getStyleClass().add("card-metric-sub");
+            mid.getChildren().addAll(lblName, lblMeta);
 
-            mid.add(lblName);
-            mid.add(lblMeta);
+            Button btnEditSeats = new Button(I18n.trEn("Koltuk Düzenle", "Edit Seats"));
+            btnEditSeats.getStyleClass().add("btn-secondary");
+            FxAnimations.attachButtonMicroInteraction(btnEditSeats);
+            btnEditSeats.setOnAction(e -> promptUpdateSeats(sub));
 
-            JButton btnEditSeats = new JButton(I18n.trEn("Koltuk Düzenle", "Edit Seats"));
-            ThemePalette.styleTintedButton(btnEditSeats, 10, ThemePalette.primary(), "5,10,5,10");
-            btnEditSeats.setFont(btnEditSeats.getFont().deriveFont(Font.BOLD, 11f));
-            btnEditSeats.addActionListener(e -> promptUpdateSeats(sub));
-
-            item.add(badge, BorderLayout.WEST);
-            item.add(mid, BorderLayout.CENTER);
-            item.add(btnEditSeats, BorderLayout.EAST);
-
-            licenseListContainer.add(item);
-            licenseListContainer.add(Box.createVerticalStrut(8));
+            item.getChildren().addAll(badge, mid, btnEditSeats);
+            licenseListContainer.getChildren().add(item);
         }
     }
 
     private void promptUpdateSeats(Subscription sub) {
-        JTextField txtTotal = new JTextField(String.valueOf(sub.getLicenseTotalSeats()), 6);
-        JTextField txtUsed = new JTextField(String.valueOf(sub.getLicenseUsedSeats()), 6);
-        JPanel p = new JPanel(new GridLayout(2, 2, 8, 8));
-        p.add(new JLabel(I18n.trEn("Toplam Lisans Koltuğu:", "Total License Seats:")));
-        p.add(txtTotal);
-        p.add(new JLabel(I18n.trEn("Kullanılan Lisans Koltuğu:", "Used License Seats:")));
-        p.add(txtUsed);
+        Dialog<ButtonType> dialog = new Dialog<>();
+        if (getScene() != null && getScene().getWindow() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+        dialog.setTitle(sub.getTitle() + " — " + I18n.trEn("Lisans Sayısını Güncelle", "Update License Seats"));
 
-        int res = JOptionPane.showConfirmDialog(this, p,
-                sub.getTitle() + " — " + I18n.trEn("Lisans Sayısını Güncelle", "Update License Seats"),
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (res == JOptionPane.OK_OPTION) {
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(10);
+        grid.setPadding(new Insets(14));
+
+        TextField txtTotal = new TextField(String.valueOf(sub.getLicenseTotalSeats()));
+        TextField txtUsed = new TextField(String.valueOf(sub.getLicenseUsedSeats()));
+
+        grid.add(new Label(I18n.trEn("Toplam Lisans Koltuğu:", "Total License Seats:")), 0, 0);
+        grid.add(txtTotal, 1, 0);
+        grid.add(new Label(I18n.trEn("Kullanılan Lisans Koltuğu:", "Used License Seats:")), 0, 1);
+        grid.add(txtUsed, 1, 1);
+
+        dialog.getDialogPane().setContent(grid);
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        Optional<ButtonType> res = dialog.showAndWait();
+        if (res.isPresent() && res.get() == ButtonType.OK) {
             try {
                 int total = Integer.parseInt(txtTotal.getText().trim());
                 int used = Integer.parseInt(txtUsed.getText().trim());
@@ -240,25 +207,95 @@ public class CompanyLicenseAndDeptPanel extends JPanel implements BudgetObserver
                 if (onDataModified != null) onDataModified.run();
                 refreshContent();
             } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(this,
+                Alert err = new Alert(Alert.AlertType.ERROR,
                         I18n.trEn("Lütfen geçerli tam sayılar girin.", "Please enter valid integer seat counts."),
-                        I18n.trEn("Hata", "Error"), JOptionPane.ERROR_MESSAGE);
+                        ButtonType.OK);
+                err.showAndWait();
             }
         }
     }
 
     private void populateDepartments() {
-        deptListContainer.removeAll();
+        deptListContainer.getChildren().clear();
         Map<String, BigDecimal> depts = budgetService.getDepartmentBreakdownInTRY();
         BigDecimal totalMonthly = budgetService.calculateTotalMonthlyCostInTRY();
 
         if (depts.isEmpty() || totalMonthly.compareTo(BigDecimal.ZERO) <= 0) {
-            JLabel empty = new JLabel(I18n.trEn("Departman maliyet verisi bulunmuyor.", "No department cost data available."));
-            empty.setForeground(ThemePalette.textMuted());
-            empty.setBorder(new EmptyBorder(20, 4, 20, 4));
-            deptListContainer.add(empty);
+            Label empty = new Label(I18n.trEn("Departman maliyet verisi bulunmuyor.", "No department cost data available."));
+            empty.getStyleClass().add("page-subtitle");
+            empty.setPadding(new Insets(16, 4, 16, 4));
+            deptListContainer.getChildren().add(empty);
             return;
         }
+
+        javafx.scene.paint.Color[] palette = {
+                ThemePalette.fxPrimary(),
+                ThemePalette.fxPurple(),
+                ThemePalette.fxInfo(),
+                ThemePalette.fxSuccess(),
+                ThemePalette.fxWarning(),
+                ThemePalette.fxDanger()
+        };
+
+        // Departman Pasta / Donut Grafiği Özeti
+        HBox pieHeaderCard = new HBox(16);
+        pieHeaderCard.getStyleClass().add("elevated-card");
+        pieHeaderCard.setAlignment(Pos.CENTER_LEFT);
+
+        double size = 128.0;
+        javafx.scene.canvas.Canvas canvas = new javafx.scene.canvas.Canvas(size, size);
+        javafx.scene.canvas.GraphicsContext gc = canvas.getGraphicsContext2D();
+
+        double pad = 6.0;
+        double diameter = size - pad * 2;
+        double startAngle = 90.0;
+        int cIdx = 0;
+
+        VBox legendCol = new VBox(5);
+        legendCol.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(legendCol, Priority.ALWAYS);
+
+        for (Map.Entry<String, BigDecimal> entry : depts.entrySet()) {
+            BigDecimal val = entry.getValue();
+            double ratio = val.doubleValue() / totalMonthly.doubleValue();
+            double sweep = ratio * 360.0;
+            javafx.scene.paint.Color sliceCol = palette[cIdx % palette.length];
+            gc.setFill(sliceCol);
+            gc.fillArc(pad, pad, diameter, diameter, startAngle, -sweep, javafx.scene.shape.ArcType.ROUND);
+            startAngle -= sweep;
+
+            BigDecimal pct = val.multiply(new BigDecimal("100")).divide(totalMonthly, 1, RoundingMode.HALF_UP);
+            HBox legRow = new HBox(8);
+            legRow.setAlignment(Pos.CENTER_LEFT);
+            Region dot = new Region();
+            dot.setMinSize(10, 10);
+            dot.setMaxSize(10, 10);
+            String hex = String.format("#%02x%02x%02x",
+                    (int) Math.round(sliceCol.getRed() * 255),
+                    (int) Math.round(sliceCol.getGreen() * 255),
+                    (int) Math.round(sliceCol.getBlue() * 255));
+            dot.setStyle("-fx-background-color: " + hex + "; -fx-background-radius: 3px;");
+            Label lName = new Label(entry.getKey() + " (%" + pct.toPlainString() + ")");
+            lName.setStyle("-fx-font-weight: 700; -fx-font-size: 11.5px;");
+            legRow.getChildren().addAll(dot, lName);
+            legendCol.getChildren().add(legRow);
+            cIdx++;
+        }
+
+        double innerD = diameter * 0.58;
+        double innerOff = (size - innerD) / 2.0;
+        gc.setFill(ThemePalette.fxBgElevated());
+        gc.fillOval(innerOff, innerOff, innerD, innerD);
+
+        StackPane donutStack = new StackPane();
+        donutStack.setMinSize(size, size);
+        donutStack.setMaxSize(size, size);
+        Label centerLbl = new Label(String.format("%.0f ₺", totalMonthly));
+        centerLbl.setStyle("-fx-font-weight: 800; -fx-font-size: 12px;");
+        donutStack.getChildren().addAll(canvas, centerLbl);
+
+        pieHeaderCard.getChildren().addAll(donutStack, legendCol);
+        deptListContainer.getChildren().add(pieHeaderCard);
 
         for (Map.Entry<String, BigDecimal> entry : depts.entrySet()) {
             String deptName = entry.getKey();
@@ -266,42 +303,32 @@ public class CompanyLicenseAndDeptPanel extends JPanel implements BudgetObserver
             BigDecimal annualCost = monthlyCost.multiply(new BigDecimal("12")).setScale(2, RoundingMode.HALF_UP);
             BigDecimal pct = monthlyCost.multiply(new BigDecimal("100")).divide(totalMonthly, 1, RoundingMode.HALF_UP);
 
-            JPanel item = new JPanel(new BorderLayout(12, 4));
-            ThemePalette.styleElevatedCard(item, 12, 10, 14, 10, 14);
-            item.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+            HBox item = new HBox(12);
+            item.getStyleClass().add("elevated-card");
+            item.setAlignment(Pos.CENTER_LEFT);
 
-            JLabel badge = new JLabel("%" + pct.toPlainString(), SwingConstants.CENTER);
-            badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11.5f));
-            badge.setForeground(ThemePalette.purple());
-            badge.setPreferredSize(new Dimension(68, 28));
-            ThemePalette.styleTintedBox(badge, 999, ThemePalette.purple(), 0, 0, 0, 0);
+            Label badge = new Label("%" + pct.toPlainString());
+            badge.getStyleClass().add("badge-purple");
+            badge.setMinWidth(68);
+            badge.setAlignment(Pos.CENTER);
 
-            JPanel mid = new JPanel(new GridLayout(2, 1, 0, 2));
-            mid.setOpaque(false);
-            JLabel lblDept = new JLabel("" + deptName);
-            lblDept.setFont(lblDept.getFont().deriveFont(Font.BOLD, 12.5f));
-            lblDept.setForeground(ThemePalette.textPrimary());
+            VBox mid = new VBox(2);
+            HBox.setHgrow(mid, Priority.ALWAYS);
+            Label lblDept = new Label(deptName);
+            lblDept.getStyleClass().add("section-title");
 
-            JLabel lblSub = new JLabel(I18n.trEn(
+            Label lblSub = new Label(I18n.trEn(
                     String.format("Yıllık Tahmini Yük: %.2f ₺", annualCost),
                     String.format("Estimated Annual Spend: %.2f ₺", annualCost)
             ));
-            lblSub.setFont(lblSub.getFont().deriveFont(Font.PLAIN, 11f));
-            lblSub.setForeground(ThemePalette.textMuted());
+            lblSub.getStyleClass().add("card-metric-sub");
+            mid.getChildren().addAll(lblDept, lblSub);
 
-            mid.add(lblDept);
-            mid.add(lblSub);
+            Label lblAmt = new Label(String.format(I18n.trEn("%.2f ₺ / ay", "%.2f ₺ / mo"), monthlyCost));
+            lblAmt.setStyle("-fx-font-weight: 700; -fx-font-size: 13px;");
 
-            JLabel lblAmt = new JLabel(String.format(I18n.trEn("%.2f ₺ / ay", "%.2f ₺ / mo"), monthlyCost));
-            lblAmt.setFont(lblAmt.getFont().deriveFont(Font.BOLD, 12.5f));
-            lblAmt.setForeground(ThemePalette.textPrimary());
-
-            item.add(badge, BorderLayout.WEST);
-            item.add(mid, BorderLayout.CENTER);
-            item.add(lblAmt, BorderLayout.EAST);
-
-            deptListContainer.add(item);
-            deptListContainer.add(Box.createVerticalStrut(8));
+            item.getChildren().addAll(badge, mid, lblAmt);
+            deptListContainer.getChildren().add(item);
         }
     }
 

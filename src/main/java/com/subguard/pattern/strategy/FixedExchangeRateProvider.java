@@ -22,6 +22,14 @@ public class FixedExchangeRateProvider implements ExchangeRateProvider {
         ratesToTRY.put(Currency.USD, config.getSavedExchangeRate("USD", new BigDecimal("34.50")));
         ratesToTRY.put(Currency.EUR, config.getSavedExchangeRate("EUR", new BigDecimal("37.40")));
         ratesToTRY.put(Currency.GBP, config.getSavedExchangeRate("GBP", new BigDecimal("44.80")));
+        ratesToTRY.put(Currency.CHF, config.getSavedExchangeRate("CHF", new BigDecimal("39.80")));
+        ratesToTRY.put(Currency.CAD, config.getSavedExchangeRate("CAD", new BigDecimal("25.10")));
+        ratesToTRY.put(Currency.AUD, config.getSavedExchangeRate("AUD", new BigDecimal("22.90")));
+        ratesToTRY.put(Currency.JPY, config.getSavedExchangeRate("JPY", new BigDecimal("0.23")));
+        ratesToTRY.put(Currency.CNY, config.getSavedExchangeRate("CNY", new BigDecimal("4.82")));
+        ratesToTRY.put(Currency.SAR, config.getSavedExchangeRate("SAR", new BigDecimal("9.18")));
+        ratesToTRY.put(Currency.SEK, config.getSavedExchangeRate("SEK", new BigDecimal("3.28")));
+        ratesToTRY.put(Currency.RUB, config.getSavedExchangeRate("RUB", new BigDecimal("0.36")));
     }
 
     public void updateRate(Currency currency, BigDecimal newRate) {

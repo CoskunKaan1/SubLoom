@@ -7,19 +7,66 @@
     <groupId>com.subguard</groupId>
     <artifactId>subguard</artifactId>
     <version>1.0.0</version>
-    <name>SubGuard - Akıllı Abonelik ve Kişisel Bütçe Analizcisi</name>
-    <description>SubGuard Kişisel Bütçe ve Abonelik Analizcisi (SQLite, Hazır Katalog, TCMB Canlı Kur, E-Posta/Ekstre Tarama ve Analitik Grafikler)</description>
+    <name>SubLoom - Akıllı Abonelik ve Harcama Yönetim Platformu</name>
+    <description>SubLoom Bireysel ve Kurumsal Abonelik Yönetim Platformu (JavaFX, SQLite, Hazır Katalog, TCMB Canlı Kur, Fatura/Ekstre Tarama)</description>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
+        <javafx.version>17.0.12</javafx.version>
         <flatlaf.version>3.5.2</flatlaf.version>
         <sqlite.version>3.46.1.3</sqlite.version>
         <junit.jupiter.version>5.10.2</junit.jupiter.version>
     </properties>
 
     <dependencies>
+        <!-- JavaFX Modern GPU-Hızlandırmalı Arayüz Motoru -->
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
+            <classifier>win</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-graphics</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-graphics</artifactId>
+            <version>${javafx.version}</version>
+            <classifier>win</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-base</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-base</artifactId>
+            <version>${javafx.version}</version>
+            <classifier>win</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-swing</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-swing</artifactId>
+            <version>${javafx.version}</version>
+            <classifier>win</classifier>
+        </dependency>
+
         <!-- Modern Windows 11 Look and Feel (Karanlık ve Aydınlık Tema) -->
         <dependency>
             <groupId>com.formdev</groupId>

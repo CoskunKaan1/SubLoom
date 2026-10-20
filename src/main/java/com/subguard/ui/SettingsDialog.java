@@ -1,268 +1,634 @@
 package com.subguard.ui;
 
-import com.formdev.flatlaf.FlatClientProperties;
+import com.subguard.exception.InvalidAmountException;
 import com.subguard.model.AgreementAcceptance;
+import com.subguard.model.Currency;
 import com.subguard.model.UserAccount;
 import com.subguard.pattern.singleton.AppConfigManager;
+import com.subguard.pattern.strategy.TcmbLiveExchangeRateProvider;
 import com.subguard.repository.AccountRepository;
+import com.subguard.service.BudgetAnalysisService;
 import com.subguard.service.LegalContractService;
 import com.subguard.service.LegalContractService.ContractDocument;
 import com.subguard.util.I18n;
+import javafx.application.Platform;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import java.awt.*;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * Madde 8: Ana abonelik yönetimi ekranına karışmayan, kategorilere ayrılmış bağımsız Ayarlar Penceresi.
+ * SubLoom Kategorilere Ayrılmış Modern JavaFX Ayarlar Penceresi:
  * 1. Görünüm ve Tema (Açık / Karanlık / Sistem)
  * 2. Dil Tercihleri (Türkçe / İngilizce)
- * 3. Sözleşmeler ve Gizlilik (Kabul edilen sürümler, tarihler, tam metin okuma, açık kaynak lisansları, veri dışa aktarma)
- * 4. Tutorial ve Yardım (Verileri sıfırlamadan turu yeniden başlatma, kullanım rehberi)
- * 5. Hesap ve Çalışma Alanı (Hesap bilgileri, çalışma alanı değiştirme, oturumu kapatma, hesap/veri silme)
- * 6. Uygulama Bilgileri (Sürüm, MIT Lisansı, proje bilgisi)
+ * 3. Döviz Kurları (TCMB) (Canlı USD/EUR/GBP kurları; yalnızca Şirket modunda Kurumsal Bütçe Limiti)
+ * 4. Veri ve Yedekleme (CSV / JSON Dışa Aktarma ve Yedekten Geri Yükleme)
+ * 5. Sözleşmeler ve Gizlilik (Kabul edilen sürümler, tam metin okuma, açık kaynak lisansları)
+ * 6. Rehber ve Hesap Yönetimi (Hesap bilgileri, rehber turu, hesap değiştirme, hesap silme, SubLoom bilgisi)
  */
-public class SettingsDialog extends JDialog {
+public class SettingsDialog {
 
+    private final Stage dialog;
     private final UserAccount account;
     private final AccountRepository accountRepository;
+    private final BudgetAnalysisService budgetService;
+    private final TcmbLiveExchangeRateProvider rateProvider;
     private final Runnable onThemeOrLanguageChanged;
     private final Runnable onRestartTutorialRequested;
     private final Runnable onExportCsvRequested;
+    private final Runnable onExportJsonRequested;
+    private final Runnable onImportCsvRequested;
+    private final Runnable onImportJsonRequested;
     private final Runnable onSwitchOrLogoutRequested;
     private final Runnable onDeleteAccountRequested;
+    private final Runnable onOpenAddSubscriptionRequested;
+    private final Runnable onNavigateRemindersRequested;
+    private Runnable pendingAfterCloseAction;
 
-    public SettingsDialog(Window owner,
-                          UserAccount account,
-                          AccountRepository accountRepository,
-                          Runnable onThemeOrLanguageChanged,
-                          Runnable onRestartTutorialRequested,
-                          Runnable onExportCsvRequested,
-                          Runnable onSwitchOrLogoutRequested,
-                          Runnable onDeleteAccountRequested) {
-        super(owner, I18n.trEn("Ayarlar", "Settings"), ModalityType.APPLICATION_MODAL);
+    private final StackPane contentArea = new StackPane();
+    private final List<Button> navButtons = new ArrayList<>();
+
+    public static final String TAB_APPEARANCE = "APPEARANCE";
+    public static final String TAB_LANGUAGE = "LANGUAGE";
+    public static final String TAB_CURRENCY = "CURRENCY";
+    public static final String TAB_BACKUP = "BACKUP";
+    public static final String TAB_CONTRACTS = "CONTRACTS";
+    public static final String TAB_ACCOUNT = "ACCOUNT";
+
+    private final String initialTabKey;
+
+    public static void showFx(Stage owner,
+                              UserAccount account,
+                              AccountRepository accountRepository,
+                              BudgetAnalysisService budgetService,
+                              TcmbLiveExchangeRateProvider rateProvider,
+                              Runnable onThemeOrLanguageChanged,
+                              Runnable onRestartTutorialRequested,
+                              Runnable onExportCsvRequested,
+                              Runnable onExportJsonRequested,
+                              Runnable onImportCsvRequested,
+                              Runnable onImportJsonRequested,
+                              Runnable onSwitchOrLogoutRequested,
+                              Runnable onDeleteAccountRequested) {
+        showFx(owner, account, accountRepository, budgetService, rateProvider,
+                onThemeOrLanguageChanged, onRestartTutorialRequested,
+                onExportCsvRequested, onExportJsonRequested,
+                onImportCsvRequested, onImportJsonRequested,
+                onSwitchOrLogoutRequested, onDeleteAccountRequested, TAB_APPEARANCE, null, null);
+    }
+
+    public static void showFx(Stage owner,
+                              UserAccount account,
+                              AccountRepository accountRepository,
+                              BudgetAnalysisService budgetService,
+                              TcmbLiveExchangeRateProvider rateProvider,
+                              Runnable onThemeOrLanguageChanged,
+                              Runnable onRestartTutorialRequested,
+                              Runnable onExportCsvRequested,
+                              Runnable onExportJsonRequested,
+                              Runnable onImportCsvRequested,
+                              Runnable onImportJsonRequested,
+                              Runnable onSwitchOrLogoutRequested,
+                              Runnable onDeleteAccountRequested,
+                              String initialTabKey) {
+        showFx(owner, account, accountRepository, budgetService, rateProvider,
+                onThemeOrLanguageChanged, onRestartTutorialRequested,
+                onExportCsvRequested, onExportJsonRequested,
+                onImportCsvRequested, onImportJsonRequested,
+                onSwitchOrLogoutRequested, onDeleteAccountRequested, initialTabKey, null, null);
+    }
+
+    public static void showFx(Stage owner,
+                              UserAccount account,
+                              AccountRepository accountRepository,
+                              BudgetAnalysisService budgetService,
+                              TcmbLiveExchangeRateProvider rateProvider,
+                              Runnable onThemeOrLanguageChanged,
+                              Runnable onRestartTutorialRequested,
+                              Runnable onExportCsvRequested,
+                              Runnable onExportJsonRequested,
+                              Runnable onImportCsvRequested,
+                              Runnable onImportJsonRequested,
+                              Runnable onSwitchOrLogoutRequested,
+                              Runnable onDeleteAccountRequested,
+                              String initialTabKey,
+                              Runnable onOpenAddSubscriptionRequested,
+                              Runnable onNavigateRemindersRequested) {
+        SettingsDialog dlg = new SettingsDialog(
+                owner, account, accountRepository, budgetService, rateProvider,
+                onThemeOrLanguageChanged, onRestartTutorialRequested,
+                onExportCsvRequested, onExportJsonRequested,
+                onImportCsvRequested, onImportJsonRequested,
+                onSwitchOrLogoutRequested, onDeleteAccountRequested,
+                initialTabKey, onOpenAddSubscriptionRequested, onNavigateRemindersRequested
+        );
+        dlg.dialog.showAndWait();
+        if (dlg.pendingAfterCloseAction != null) {
+            Platform.runLater(dlg.pendingAfterCloseAction);
+        }
+    }
+
+    private SettingsDialog(Stage owner,
+                           UserAccount account,
+                           AccountRepository accountRepository,
+                           BudgetAnalysisService budgetService,
+                           TcmbLiveExchangeRateProvider rateProvider,
+                           Runnable onThemeOrLanguageChanged,
+                           Runnable onRestartTutorialRequested,
+                           Runnable onExportCsvRequested,
+                           Runnable onExportJsonRequested,
+                           Runnable onImportCsvRequested,
+                           Runnable onImportJsonRequested,
+                           Runnable onSwitchOrLogoutRequested,
+                           Runnable onDeleteAccountRequested,
+                           String initialTabKey,
+                           Runnable onOpenAddSubscriptionRequested,
+                           Runnable onNavigateRemindersRequested) {
         this.account = account;
         this.accountRepository = accountRepository;
+        this.budgetService = budgetService;
+        this.rateProvider = rateProvider;
         this.onThemeOrLanguageChanged = onThemeOrLanguageChanged;
         this.onRestartTutorialRequested = onRestartTutorialRequested;
         this.onExportCsvRequested = onExportCsvRequested;
+        this.onExportJsonRequested = onExportJsonRequested;
+        this.onImportCsvRequested = onImportCsvRequested;
+        this.onImportJsonRequested = onImportJsonRequested;
         this.onSwitchOrLogoutRequested = onSwitchOrLogoutRequested;
         this.onDeleteAccountRequested = onDeleteAccountRequested;
+        this.initialTabKey = initialTabKey != null ? initialTabKey : TAB_APPEARANCE;
+        this.onOpenAddSubscriptionRequested = onOpenAddSubscriptionRequested;
+        this.onNavigateRemindersRequested = onNavigateRemindersRequested;
 
-        initUI(owner);
+        this.dialog = new Stage();
+        if (owner != null) {
+            dialog.initOwner(owner);
+        }
+        dialog.initModality(Modality.WINDOW_MODAL);
+        dialog.setTitle("SubLoom — " + I18n.trEn("Ayarlar", "Settings"));
+        dialog.setMinWidth(860);
+        dialog.setMinHeight(600);
+
+        initUI();
     }
 
-    private void initUI(Window owner) {
-        JPanel root = new JPanel(new BorderLayout(0, 12));
-        root.setBackground(ThemePalette.bgBase());
-        root.setBorder(new EmptyBorder(16, 20, 16, 20));
+    private void initUI() {
+        BorderPane root = new BorderPane();
+        root.getStyleClass().add("root-pane");
+        root.setPadding(new Insets(18, 22, 18, 22));
 
-        JTabbedPane tabs = new JTabbedPane(JTabbedPane.LEFT);
-        tabs.setFont(tabs.getFont().deriveFont(Font.BOLD, 12.5f));
-        tabs.putClientProperty(FlatClientProperties.STYLE, "tabHeight: 38");
+        // Sol Sekme Menüsü
+        VBox leftNav = new VBox(6);
+        leftNav.setPrefWidth(245);
+        leftNav.setPadding(new Insets(4, 14, 4, 0));
 
-        tabs.addTab(I18n.trEn("Görünüm ve Tema", "Appearance & Theme"), createAppearanceTab());
-        tabs.addTab(I18n.trEn("Dil Tercihleri", "Language"), createLanguageTab());
-        tabs.addTab(I18n.trEn("Sözleşmeler ve Gizlilik", "Contracts & Privacy"), createContractsTab());
-        tabs.addTab(I18n.trEn("Tutorial ve Yardım", "Tutorial & Help"), createTutorialTab());
-        tabs.addTab(I18n.trEn("Hesap ve Çalışma Alanı", "Account & Workspace"), createAccountTab());
-        tabs.addTab(I18n.trEn("Uygulama Bilgileri", "About Application"), createAboutTab());
+        Label lblSection = new Label(I18n.trEn("AYAR KATEGORİLERİ", "SETTINGS CATEGORIES"));
+        lblSection.getStyleClass().add("sidebar-section-label");
+        leftNav.getChildren().add(lblSection);
 
-        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        bottom.setOpaque(false);
-        JButton btnClose = new JButton(I18n.trEn("Kapat", "Close"));
-        btnClose.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default; margin: 7,20,7,20");
-        btnClose.setFont(btnClose.getFont().deriveFont(Font.BOLD, 12.5f));
-        btnClose.addActionListener(e -> dispose());
-        bottom.add(btnClose);
+        Node tabAppearance = createAppearanceTab();
+        Node tabLanguage = createLanguageTab();
+        Node tabCurrency = createCurrencyAndBudgetTab();
+        Node tabBackup = createBackupAndDataTab();
+        Node tabContracts = createContractsTab();
+        Node tabAccount = createAccountAndHelpTab();
 
-        root.add(tabs, BorderLayout.CENTER);
-        root.add(bottom, BorderLayout.SOUTH);
+        Button btnApp = createNavBtn(I18n.trEn("Görünüm ve Tema", "Appearance & Theme"), FxIcons.Sparkles, tabAppearance);
+        Button btnLang = createNavBtn(I18n.trEn("Dil Tercihleri", "Language"), FxIcons.Globe, tabLanguage);
+        Button btnCur = createNavBtn(
+                account.isCompanyAccount()
+                        ? I18n.trEn("Döviz Kuru ve Bütçe", "FX Rates & Budget")
+                        : I18n.trEn("Döviz Kurları (TCMB)", "Exchange Rates (TCMB)"),
+                FxIcons.Currency, tabCurrency);
+        Button btnData = createNavBtn(I18n.trEn("Veri ve Yedekleme", "Data & Backup"), FxIcons.Download, tabBackup);
+        Button btnLegal = createNavBtn(I18n.trEn("Sözleşmeler ve Gizlilik", "Contracts & Privacy"), FxIcons.Shield, tabContracts);
+        Button btnAcc = createNavBtn(I18n.trEn("Rehber ve Hesap", "Guide & Account"), FxIcons.User, tabAccount);
 
-        setContentPane(root);
-        setSize(820, 520);
-        setMinimumSize(new Dimension(740, 460));
-        setLocationRelativeTo(owner);
+        leftNav.getChildren().addAll(btnApp, btnLang, btnCur, btnData, btnLegal, btnAcc);
+
+        contentArea.setAlignment(Pos.TOP_LEFT);
+        switch (initialTabKey.toUpperCase(java.util.Locale.ROOT)) {
+            case TAB_LANGUAGE -> selectTab(btnLang, tabLanguage);
+            case TAB_CURRENCY -> selectTab(btnCur, tabCurrency);
+            case TAB_BACKUP -> selectTab(btnData, tabBackup);
+            case TAB_CONTRACTS -> selectTab(btnLegal, tabContracts);
+            case TAB_ACCOUNT -> selectTab(btnAcc, tabAccount);
+            default -> selectTab(btnApp, tabAppearance);
+        }
+
+        // Alt Kapat Çubuğu
+        HBox bottomBar = new HBox();
+        bottomBar.setAlignment(Pos.CENTER_RIGHT);
+        bottomBar.setPadding(new Insets(14, 0, 0, 0));
+
+        Button btnClose = new Button(I18n.trEn("Kapat", "Close"));
+        btnClose.getStyleClass().add("btn-primary");
+        FxAnimations.attachButtonMicroInteraction(btnClose);
+        btnClose.setOnAction(e -> dialog.close());
+        bottomBar.getChildren().add(btnClose);
+
+        root.setLeft(leftNav);
+        root.setCenter(contentArea);
+        root.setBottom(bottomBar);
+
+        Scene scene = new Scene(root, 900, 620);
+        ThemePalette.applyFxTheme(scene);
+        dialog.setScene(scene);
     }
 
-    private JPanel createTabCard(String title, String subtitle) {
-        JPanel wrap = new JPanel(new BorderLayout(0, 14));
-        wrap.setBackground(ThemePalette.bgBase());
-        wrap.setBorder(new EmptyBorder(4, 14, 4, 4));
+    private Button createNavBtn(String title, String svgIcon, Node targetNode) {
+        Button btn = new Button(title, FxIcons.svg(svgIcon, 15, ThemePalette.fxTextSecondary()));
+        btn.setMaxWidth(Double.MAX_VALUE);
+        btn.setAlignment(Pos.CENTER_LEFT);
+        btn.setGraphicTextGap(10);
+        btn.getStyleClass().add("nav-button");
+        btn.getProperties().put("svgPath", svgIcon);
+        FxAnimations.attachSidebarNavHover(btn);
+        btn.setOnAction(e -> selectTab(btn, targetNode));
+        navButtons.add(btn);
+        return btn;
+    }
 
-        JPanel card = new JPanel(new BorderLayout(0, 14));
-        ThemePalette.styleCard(card, 16, 18, 22, 18, 22);
+    private void selectTab(Button activeBtn, Node targetNode) {
+        for (Button b : navButtons) {
+            b.getStyleClass().remove("nav-button-active");
+            Object svg = b.getProperties().get("svgPath");
+            if (svg instanceof String path) {
+                b.setGraphic(FxIcons.svg(path, 15, ThemePalette.fxTextSecondary()));
+            }
+        }
+        if (!activeBtn.getStyleClass().contains("nav-button-active")) {
+            activeBtn.getStyleClass().add("nav-button-active");
+        }
+        Object activeSvg = activeBtn.getProperties().get("svgPath");
+        if (activeSvg instanceof String path) {
+            activeBtn.setGraphic(FxIcons.svg(path, 15, javafx.scene.paint.Color.WHITE));
+        }
+        contentArea.getChildren().setAll(targetNode);
+        FxAnimations.playPageTransition(targetNode);
+    }
 
-        JPanel header = new JPanel(new GridLayout(2, 1, 0, 2));
-        header.setOpaque(false);
-        JLabel lblT = new JLabel(title);
-        lblT.setFont(lblT.getFont().deriveFont(Font.BOLD, 16f));
-        lblT.setForeground(ThemePalette.textPrimary());
-        JLabel lblS = new JLabel(subtitle);
-        lblS.setFont(lblS.getFont().deriveFont(Font.PLAIN, 12f));
-        lblS.setForeground(ThemePalette.textMuted());
-        header.add(lblT);
-        header.add(lblS);
+    private VBox createCardContainer(String title, String subtitle) {
+        VBox card = new VBox(16);
+        card.getStyleClass().add("surface-card");
+        card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        card.add(header, BorderLayout.NORTH);
-        wrap.add(card, BorderLayout.CENTER);
+        VBox header = new VBox(4);
+        Label lblT = new Label(title);
+        lblT.getStyleClass().add("section-title");
+        lblT.setStyle("-fx-font-size: 16px;");
+        Label lblS = new Label(subtitle);
+        lblS.getStyleClass().add("page-subtitle");
+        lblS.setWrapText(true);
+        header.getChildren().addAll(lblT, lblS);
+
+        card.getChildren().add(header);
         return card;
     }
 
-    // 8.1 Görünüm ve Tema
-    private JComponent createAppearanceTab() {
-        JPanel card = createTabCard(
+    // 1. Görünüm ve Tema
+    private Node createAppearanceTab() {
+        VBox card = createCardContainer(
                 I18n.trEn("Görünüm ve Tema", "Appearance & Theme"),
-                I18n.trEn("Arayüz renk paletini seçin. Değişiklik anında tüm ekranlara yansıtılır.",
-                        "Select the interface color theme. Changes apply immediately across all screens.")
+                I18n.trEn("SubLoom renk paletini seçin. Değişiklik tüm ekranlara anında uygulanır.",
+                        "Select the SubLoom color theme. Changes apply immediately across all screens.")
         );
 
-        JPanel body = new JPanel(new GridBagLayout());
-        body.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridx = 0;
-        gbc.weightx = 1.0;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.insets = new Insets(6, 0, 6, 0);
-
         String currentMode = AppConfigManager.getInstance().getThemeMode();
-        ButtonGroup group = new ButtonGroup();
+        ToggleGroup group = new ToggleGroup();
 
-        JRadioButton rbLight = new JRadioButton(I18n.trEn("Açık Tema (Crisp Daylight Slate)", "Light Theme (Crisp Daylight Slate)"));
-        JRadioButton rbDark = new JRadioButton(I18n.trEn("Karanlık Tema (Midnight Slate)", "Dark Theme (Midnight Slate)"));
-        JRadioButton rbSystem = new JRadioButton(I18n.trEn("Sistem Temasını İzle (Windows Görünümü)", "Follow System Theme (Windows Setting)"));
+        RadioButton rbDark = createStyledRadio(
+                I18n.trEn("Karanlık Tema (Midnight Slate)", "Dark Theme (Midnight Slate)"),
+                I18n.trEn("Derin gece mavisi yüzeyler ve yüksek kontrastlı metinler", "Deep midnight slate surfaces and high-contrast typography"),
+                group, "DARK".equalsIgnoreCase(currentMode));
 
-        rbLight.setSelected("LIGHT".equalsIgnoreCase(currentMode));
-        rbDark.setSelected("DARK".equalsIgnoreCase(currentMode));
-        rbSystem.setSelected("SYSTEM".equalsIgnoreCase(currentMode));
+        RadioButton rbLight = createStyledRadio(
+                I18n.trEn("Açık Tema (Crisp Daylight Slate)", "Light Theme (Crisp Daylight Slate)"),
+                I18n.trEn("Ferah gün ışığı görünümü ve net kart sınırları", "Crisp daylight surfaces and clean borders"),
+                group, "LIGHT".equalsIgnoreCase(currentMode));
 
-        for (JRadioButton rb : new JRadioButton[]{rbLight, rbDark, rbSystem}) {
-            rb.setFont(rb.getFont().deriveFont(Font.BOLD, 13f));
-            rb.setForeground(ThemePalette.textPrimary());
-            rb.setOpaque(false);
-            group.add(rb);
-        }
+        RadioButton rbSystem = createStyledRadio(
+                I18n.trEn("Sistem Temasını İzle (Windows Ayarı)", "Follow System Theme (OS Setting)"),
+                I18n.trEn("İşletim sistemi görünüm tercihine göre otomatik geçiş yapar", "Automatically matches your operating system theme"),
+                group, "SYSTEM".equalsIgnoreCase(currentMode));
 
-        rbLight.addActionListener(e -> applyThemeMode("LIGHT"));
-        rbDark.addActionListener(e -> applyThemeMode("DARK"));
-        rbSystem.addActionListener(e -> applyThemeMode("SYSTEM"));
+        rbDark.setOnAction(e -> applyThemeMode("DARK"));
+        rbLight.setOnAction(e -> applyThemeMode("LIGHT"));
+        rbSystem.setOnAction(e -> applyThemeMode("SYSTEM"));
 
-        gbc.gridy = 0;
-        body.add(rbLight, gbc);
-        gbc.gridy = 1;
-        body.add(rbDark, gbc);
-        gbc.gridy = 2;
-        body.add(rbSystem, gbc);
+        VBox options = new VBox(10, rbDark, rbLight, rbSystem);
+        card.getChildren().add(options);
+        return card;
+    }
 
-        JLabel hint = new JLabel(I18n.trEn(
-                "İpucu: Tema değişikliği anında tüm pencerelere ve kartlara yansıtılır.",
-                "Tip: Theme changes apply immediately across all screens and cards."
-        ));
-        hint.setFont(hint.getFont().deriveFont(Font.PLAIN, 12f));
-        hint.setForeground(ThemePalette.textMuted());
-        gbc.gridy = 3;
-        gbc.insets = new Insets(18, 0, 0, 0);
-        body.add(hint, gbc);
-
-        JPanel northWrap = new JPanel(new BorderLayout());
-        northWrap.setOpaque(false);
-        northWrap.add(body, BorderLayout.NORTH);
-        card.add(northWrap, BorderLayout.CENTER);
-        return (JComponent) card.getParent();
+    private RadioButton createStyledRadio(String title, String subtitle, ToggleGroup group, boolean selected) {
+        RadioButton rb = new RadioButton(title + "\n" + subtitle);
+        rb.setToggleGroup(group);
+        rb.setSelected(selected);
+        rb.setWrapText(true);
+        rb.setMaxWidth(Double.MAX_VALUE);
+        rb.getStyleClass().add("elevated-card");
+        rb.setStyle("-fx-font-weight: 700; -fx-font-size: 13px; -fx-cursor: hand;");
+        return rb;
     }
 
     private void applyThemeMode(String mode) {
         AppConfigManager.getInstance().setThemeMode(mode);
         ThemePalette.setupTheme(AppConfigManager.getInstance().isDarkThemePreferred());
+        ThemePalette.applyFxTheme(dialog.getScene());
         if (onThemeOrLanguageChanged != null) {
             onThemeOrLanguageChanged.run();
         }
-        SwingUtilities.updateComponentTreeUI(this);
     }
 
-    // 8.2 Dil Tercihleri
-    private JComponent createLanguageTab() {
-        JPanel card = createTabCard(
+    // 2. Dil Tercihleri
+    private Node createLanguageTab() {
+        VBox card = createCardContainer(
                 I18n.trEn("Dil Tercihleri", "Language Preferences"),
-                I18n.trEn("Uygulama dilini değiştirin. Para biriminiz dil seçiminden bağımsız olarak korunur.",
+                I18n.trEn("Uygulama arayüz dilini değiştirin. Para biriminiz dil seçiminden bağımsız olarak korunur.",
                         "Change the interface language. Your currency remains independent of language.")
         );
 
-        JPanel body = new JPanel(new GridBagLayout());
-        body.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridx = 0;
-        gbc.weightx = 1.0;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.insets = new Insets(8, 0, 8, 0);
+        ToggleGroup group = new ToggleGroup();
+        String currentCode = I18n.getLanguageCode();
+        VBox langList = new VBox(8);
 
-        ButtonGroup group = new ButtonGroup();
-        JRadioButton rbTr = new JRadioButton("Türkçe (Varsayılan)");
-        JRadioButton rbEn = new JRadioButton("English (International)");
-
-        rbTr.setSelected(!I18n.isEnglish());
-        rbEn.setSelected(I18n.isEnglish());
-
-        for (JRadioButton rb : new JRadioButton[]{rbTr, rbEn}) {
-            rb.setFont(rb.getFont().deriveFont(Font.BOLD, 13.5f));
-            rb.setForeground(ThemePalette.textPrimary());
-            rb.setOpaque(false);
-            group.add(rb);
+        for (I18n.LanguageOption opt : I18n.SUPPORTED_LANGUAGES) {
+            boolean selected = opt.code().equalsIgnoreCase(currentCode);
+            RadioButton rb = createStyledRadio(opt.nativeName(), opt.subtitle(), group, selected);
+            rb.setOnAction(e -> changeLanguage(opt.code()));
+            langList.getChildren().add(rb);
         }
 
-        rbTr.addActionListener(e -> changeLanguage("tr"));
-        rbEn.addActionListener(e -> changeLanguage("en"));
+        ScrollPane scroll = new ScrollPane(langList);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
-        gbc.gridy = 0;
-        body.add(rbTr, gbc);
-        gbc.gridy = 1;
-        body.add(rbEn, gbc);
-
-        JPanel northWrap = new JPanel(new BorderLayout());
-        northWrap.setOpaque(false);
-        northWrap.add(body, BorderLayout.NORTH);
-        card.add(northWrap, BorderLayout.CENTER);
-        return (JComponent) card.getParent();
+        card.getChildren().add(scroll);
+        return card;
     }
 
     private void changeLanguage(String code) {
         AppConfigManager.getInstance().setLanguageCode(code);
+        dialog.close();
         if (onThemeOrLanguageChanged != null) {
             onThemeOrLanguageChanged.run();
         }
-        dispose();
     }
 
-    // 8.3 Sözleşmeler ve Gizlilik
-    private JComponent createContractsTab() {
-        JPanel card = createTabCard(
-                I18n.trEn("Sözleşmeler ve Gizlilik", "Contracts & Privacy"),
-                I18n.trEn("Kabul ettiğiniz sözleşme sürümlerini inceleyin, tam metinleri okuyun veya verilerinizi dışa aktarın.",
-                        "Review your accepted contract versions, read full documents, or export your data.")
+    // 3. Döviz Kurları (TCMB) (ve yalnızca Şirket hesabında Kurumsal Bütçe Limiti)
+    private Node createCurrencyAndBudgetTab() {
+        VBox card = createCardContainer(
+                account.isCompanyAccount()
+                        ? I18n.trEn("TCMB Global Döviz Kurları ve Kurumsal Bütçe", "TCMB Global FX Rates & Corporate Budget")
+                        : I18n.trEn("TCMB Canlı Global Döviz Kurları", "TCMB Live Global Exchange Rates"),
+                I18n.trEn("Yabancı para birimindeki (USD, EUR, GBP, CHF, CAD, AUD, JPY, CNY, SAR, SEK, RUB) aboneliklerinizin TL karşılığı TCMB günlük kurları üzerinden hesaplanır.",
+                        "Subscriptions in global currencies (USD, EUR, GBP, CHF, CAD, AUD, JPY, CNY, SAR, SEK, RUB) are converted to TRY using TCMB live rates.")
         );
 
-        JPanel listPanel = new JPanel();
-        listPanel.setLayout(new BoxLayout(listPanel, BoxLayout.Y_AXIS));
-        listPanel.setOpaque(false);
+        VBox fxBox = new VBox(12);
+        fxBox.getStyleClass().add("elevated-card");
 
+        HBox fxHeader = new HBox(10);
+        fxHeader.setAlignment(Pos.CENTER_LEFT);
+        Label lblProvider = new Label(rateProvider.getProviderName());
+        lblProvider.getStyleClass().add("section-title");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        Label lblStatus = new Label("");
+        lblStatus.getStyleClass().add("card-metric-sub");
+
+        Map<Currency, Label> rateValueLabels = new java.util.EnumMap<>(Currency.class);
+        GridPane ratesGrid = new GridPane();
+        ratesGrid.setHgap(10);
+        ratesGrid.setVgap(10);
+
+        for (int c = 0; c < 3; c++) {
+            ColumnConstraints cc = new ColumnConstraints();
+            cc.setPercentWidth(33.33);
+            cc.setHgrow(Priority.ALWAYS);
+            ratesGrid.getColumnConstraints().add(cc);
+        }
+
+        int idx = 0;
+        for (Currency cur : Currency.values()) {
+            if (cur == Currency.TRY) continue;
+            Label valLbl = new Label();
+            rateValueLabels.put(cur, valLbl);
+            VBox mini = createRateMiniCard(
+                    cur.name() + " (" + cur.getSymbol() + ") • " + cur.getDescription(),
+                    valLbl
+            );
+            ratesGrid.add(mini, idx % 3, idx / 3);
+            idx++;
+        }
+
+        Runnable refreshRateLabels = () -> {
+            for (Map.Entry<Currency, Label> entry : rateValueLabels.entrySet()) {
+                Currency c = entry.getKey();
+                BigDecimal r = rateProvider.getRateToTRY(c);
+                String fmt = r.compareTo(BigDecimal.ONE) < 0 ? "%.4f ₺" : "%.2f ₺";
+                entry.getValue().setText(String.format(fmt, r));
+            }
+            lblProvider.setText(rateProvider.getProviderName());
+        };
+        refreshRateLabels.run();
+
+        Button btnSyncFx = new Button(I18n.trEn("TCMB'den Şimdi Güncelle", "Sync Live from TCMB"),
+                FxIcons.svg(FxIcons.Refresh, 14, ThemePalette.fxPrimary()));
+        btnSyncFx.getStyleClass().add("btn-secondary");
+        FxAnimations.attachButtonMicroInteraction(btnSyncFx);
+        btnSyncFx.setOnAction(e -> {
+            btnSyncFx.setDisable(true);
+            lblStatus.setText(I18n.trEn("TCMB sunucusuna bağlanılıyor...", "Connecting to TCMB..."));
+            Thread t = new Thread(() -> {
+                boolean ok = rateProvider.refreshRatesFromTcmb();
+                Platform.runLater(() -> {
+                    btnSyncFx.setDisable(false);
+                    refreshRateLabels.run();
+                    budgetService.notifyExchangeRatesUpdated();
+                    lblStatus.setText(ok
+                            ? I18n.trEn("Günlük TCMB global kurları başarıyla güncellendi.", "Daily TCMB global rates updated successfully.")
+                            : I18n.trEn("TCMB servisine ulaşılamadı, önbellekteki kurlar kullanılıyor.", "Could not reach TCMB, using cached rates."));
+                });
+            });
+            t.setDaemon(true);
+            t.start();
+        });
+
+        fxHeader.getChildren().addAll(lblProvider, spacer, btnSyncFx);
+
+        ScrollPane ratesScroll = new ScrollPane(ratesGrid);
+        ratesScroll.setFitToWidth(true);
+        ratesScroll.setPrefViewportHeight(220);
+
+        fxBox.getChildren().addAll(fxHeader, ratesScroll, lblStatus);
+        VBox.setVgrow(fxBox, Priority.ALWAYS);
+        card.getChildren().add(fxBox);
+
+        // Bireysel planda bütçe limiti tamamen kaldırılmıştır. Yalnızca Şirket Yönetimi modunda gösterilir.
+        if (account.isCompanyAccount()) {
+            VBox budgetBox = new VBox(10);
+            budgetBox.getStyleClass().add("elevated-card");
+
+            Label lblBTitle = new Label(I18n.trEn("Kurumsal Aylık Bütçe Limiti (TL)", "Corporate Monthly Budget Limit (TRY)"));
+            lblBTitle.getStyleClass().add("section-title");
+
+            Label lblBSub = new Label(I18n.trEn(
+                    "Şirket yazılım giderleriniz bu limiti aştığında bütçe uyarısı verilir.",
+                    "A budget warning is triggered when corporate software expenses exceed this limit."));
+            lblBSub.getStyleClass().add("page-subtitle");
+
+            HBox inputRow = new HBox(10);
+            inputRow.setAlignment(Pos.CENTER_LEFT);
+            TextField txtLimit = new TextField(budgetService.getMonthlyBudgetLimitTRY().toPlainString());
+            txtLimit.setPrefWidth(180);
+
+            Label lblSavedMsg = new Label();
+            lblSavedMsg.getStyleClass().add("badge-success");
+            lblSavedMsg.setVisible(false);
+
+            Button btnSaveLimit = new Button(I18n.trEn("Limiti Kaydet", "Save Limit"));
+            btnSaveLimit.getStyleClass().add("btn-primary");
+            FxAnimations.attachButtonMicroInteraction(btnSaveLimit);
+            btnSaveLimit.setOnAction(e -> {
+                try {
+                    BigDecimal newLimit = new BigDecimal(txtLimit.getText().trim().replace(",", "."));
+                    budgetService.setMonthlyBudgetLimitTRY(newLimit);
+                    AppConfigManager.getInstance().setSavedMonthlyBudgetLimitForWorkspace(account.getId(), newLimit);
+                    lblSavedMsg.setText(I18n.trEn("Kaydedildi", "Saved"));
+                    lblSavedMsg.setVisible(true);
+                } catch (NumberFormatException | InvalidAmountException ex) {
+                    Alert err = new Alert(Alert.AlertType.ERROR,
+                            I18n.trEn("Lütfen geçerli pozitif bir tutar girin.", "Please enter a valid positive amount."),
+                            ButtonType.OK);
+                    err.initOwner(dialog);
+                    err.showAndWait();
+                }
+            });
+
+            inputRow.getChildren().addAll(txtLimit, btnSaveLimit, lblSavedMsg);
+            budgetBox.getChildren().addAll(lblBTitle, lblBSub, inputRow);
+            card.getChildren().add(budgetBox);
+        }
+
+        return card;
+    }
+
+    private VBox createRateMiniCard(String currencyLabel, Label valueLabel) {
+        VBox box = new VBox(4);
+        box.getStyleClass().add("surface-card");
+        box.setPadding(new Insets(10, 12, 10, 12));
+        box.setMaxWidth(Double.MAX_VALUE);
+
+        Label lTitle = new Label(currencyLabel);
+        lTitle.getStyleClass().add("card-metric-title");
+        lTitle.setWrapText(true);
+
+        valueLabel.getStyleClass().add("card-metric-value");
+        valueLabel.setStyle("-fx-font-size: 16.5px;");
+
+        box.getChildren().addAll(lTitle, valueLabel);
+        return box;
+    }
+
+    // 4. Veri ve Yedekleme
+    private Node createBackupAndDataTab() {
+        VBox card = createCardContainer(
+                I18n.trEn("Veri Dışa Aktarma ve Yedekleme", "Data Export & Backup"),
+                I18n.trEn("Abonelik kayıtlarınızı CSV veya JSON formatında dışa aktarın ya da önceki bir yedekten geri yükleyin.",
+                        "Export your subscription records as CSV or JSON, or restore from a previous backup.")
+        );
+
+        VBox exportBox = new VBox(10);
+        exportBox.getStyleClass().add("elevated-card");
+        Label lblExpTitle = new Label(I18n.trEn("Dışa Aktar (Yedek Oluştur)", "Export Data (Create Backup)"));
+        lblExpTitle.getStyleClass().add("section-title");
+        Label lblExpSub = new Label(I18n.trEn("Mevcut çalışma alanındaki tüm aboneliklerinizi bilgisayarınıza kaydedin.",
+                "Save all subscriptions in the current workspace to your computer."));
+        lblExpSub.getStyleClass().add("page-subtitle");
+
+        HBox expBtns = new HBox(10);
+        Button btnExpCsv = new Button(I18n.trEn("CSV Olarak Dışa Aktar (.csv)", "Export as CSV (.csv)"),
+                FxIcons.svg(FxIcons.Download, 14, ThemePalette.fxPrimary()));
+        btnExpCsv.getStyleClass().add("btn-secondary");
+        btnExpCsv.setOnAction(e -> {
+            if (onExportCsvRequested != null) onExportCsvRequested.run();
+        });
+
+        Button btnExpJson = new Button(I18n.trEn("JSON Olarak Dışa Aktar (.json)", "Export as JSON (.json)"),
+                FxIcons.svg(FxIcons.Download, 14, ThemePalette.fxPrimary()));
+        btnExpJson.getStyleClass().add("btn-secondary");
+        btnExpJson.setOnAction(e -> {
+            if (onExportJsonRequested != null) onExportJsonRequested.run();
+        });
+        expBtns.getChildren().addAll(btnExpCsv, btnExpJson);
+        exportBox.getChildren().addAll(lblExpTitle, lblExpSub, expBtns);
+
+        VBox importBox = new VBox(10);
+        importBox.getStyleClass().add("elevated-card");
+        Label lblImpTitle = new Label(I18n.trEn("Yedekten Geri Yükle (İçe Aktar)", "Restore from Backup (Import)"));
+        lblImpTitle.getStyleClass().add("section-title");
+        Label lblImpSub = new Label(I18n.trEn("Daha önce aldığınız CSV veya JSON yedeğindeki abonelikleri içe aktarın.",
+                "Import subscriptions from a previously saved CSV or JSON backup file."));
+        lblImpSub.getStyleClass().add("page-subtitle");
+
+        HBox impBtns = new HBox(10);
+        Button btnImpCsv = new Button(I18n.trEn("CSV Yedeğinden Yükle (.csv)", "Import from CSV (.csv)"),
+                FxIcons.svg(FxIcons.Folder, 14, ThemePalette.fxInfo()));
+        btnImpCsv.getStyleClass().add("btn-secondary");
+        btnImpCsv.setOnAction(e -> {
+            if (onImportCsvRequested != null) onImportCsvRequested.run();
+        });
+
+        Button btnImpJson = new Button(I18n.trEn("JSON Yedeğinden Yükle (.json)", "Import from JSON (.json)"),
+                FxIcons.svg(FxIcons.Folder, 14, ThemePalette.fxInfo()));
+        btnImpJson.getStyleClass().add("btn-secondary");
+        btnImpJson.setOnAction(e -> {
+            if (onImportJsonRequested != null) onImportJsonRequested.run();
+        });
+        impBtns.getChildren().addAll(btnImpCsv, btnImpJson);
+        importBox.getChildren().addAll(lblImpTitle, lblImpSub, impBtns);
+
+        card.getChildren().addAll(exportBox, importBox);
+        return card;
+    }
+
+    // 5. Sözleşmeler ve Gizlilik
+    private Node createContractsTab() {
+        VBox card = createCardContainer(
+                I18n.trEn("Sözleşmeler ve Gizlilik", "Contracts & Privacy"),
+                I18n.trEn("Kabul ettiğiniz sözleşme sürümlerini inceleyin ve tam yasal metinleri görüntüleyin.",
+                        "Review your accepted agreement versions and read the full legal texts.")
+        );
+
+        VBox listBox = new VBox(8);
         List<AgreementAcceptance> acceptances = accountRepository.findAcceptancesByAccount(account.getId());
         Map<String, AgreementAcceptance> mapByCode = acceptances.stream()
                 .collect(Collectors.toMap(AgreementAcceptance::getContractCode, a -> a, (a, b) -> b));
 
         for (ContractDocument doc : LegalContractService.getContractsForAccountType(account.getAccountType())) {
             AgreementAcceptance acc = mapByCode.get(doc.code());
-            JPanel row = new JPanel(new BorderLayout(10, 4));
-            ThemePalette.styleElevatedCard(row, 12, 10, 14, 10, 14);
-            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+            HBox row = new HBox(12);
+            row.getStyleClass().add("elevated-card");
+            row.setAlignment(Pos.CENTER_LEFT);
 
-            JPanel info = new JPanel(new GridLayout(2, 1, 0, 2));
-            info.setOpaque(false);
-            JLabel lblT = new JLabel(doc.title() + " (" + doc.version() + ")");
-            lblT.setFont(lblT.getFont().deriveFont(Font.BOLD, 12.5f));
-            lblT.setForeground(ThemePalette.textPrimary());
+            VBox info = new VBox(3);
+            HBox.setHgrow(info, Priority.ALWAYS);
+            Label lblT = new Label(doc.title() + " (" + doc.version() + ")");
+            lblT.getStyleClass().add("section-title");
 
             String statusText;
             if (acc != null && acc.isAccepted()) {
@@ -273,43 +639,30 @@ public class SettingsDialog extends JDialog {
                         ? I18n.trEn("Zorunlu Sözleşme", "Mandatory Agreement")
                         : I18n.trEn("İsteğe Bağlı (Onaylanmadı)", "Optional (Not Opted In)");
             }
-            JLabel lblS = new JLabel(statusText);
-            lblS.setFont(lblS.getFont().deriveFont(Font.PLAIN, 11f));
-            lblS.setForeground(acc != null && acc.isAccepted() ? ThemePalette.success() : ThemePalette.textMuted());
+            Label lblS = new Label(statusText);
+            lblS.getStyleClass().add("card-metric-sub");
+            info.getChildren().addAll(lblT, lblS);
 
-            info.add(lblT);
-            info.add(lblS);
+            Button btnRead = new Button(I18n.trEn("Metni Oku", "Read Text"));
+            btnRead.getStyleClass().add("btn-secondary");
+            btnRead.setOnAction(e -> ContractViewerDialog.showFx(dialog, doc, statusText));
 
-            JButton btnRead = new JButton(I18n.trEn("Metni Oku", "Read Document"));
-            btnRead.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 5,12,5,12");
-            btnRead.addActionListener(e -> new ContractViewerDialog(this, doc, statusText).setVisible(true));
-
-            row.add(info, BorderLayout.CENTER);
-            row.add(btnRead, BorderLayout.EAST);
-
-            listPanel.add(row);
-            listPanel.add(Box.createVerticalStrut(8));
+            row.getChildren().addAll(info, btnRead);
+            listBox.getChildren().add(row);
         }
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        actions.setOpaque(false);
+        ScrollPane scroll = new ScrollPane(listBox);
+        scroll.setFitToWidth(true);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
-        JButton btnOpenSource = new JButton(I18n.trEn("Açık Kaynak Lisansları", "Open Source Licenses"));
-        btnOpenSource.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,12,6,12");
-        btnOpenSource.addActionListener(e -> showOpenSourceLicenses());
+        HBox footer = new HBox(10);
+        Button btnOss = new Button(I18n.trEn("Açık Kaynak Lisansları", "Open Source Licenses"));
+        btnOss.getStyleClass().add("btn-secondary");
+        btnOss.setOnAction(e -> showOpenSourceLicenses());
+        footer.getChildren().add(btnOss);
 
-        JButton btnExport = new JButton(I18n.trEn("Verilerimi Dışa Aktar (.CSV)", "Export My Data (.CSV)"));
-        btnExport.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,12,6,12");
-        btnExport.addActionListener(e -> {
-            if (onExportCsvRequested != null) onExportCsvRequested.run();
-        });
-
-        actions.add(btnOpenSource);
-        actions.add(btnExport);
-
-        card.add(listPanel, BorderLayout.CENTER);
-        card.add(actions, BorderLayout.SOUTH);
-        return (JComponent) card.getParent();
+        card.getChildren().addAll(scroll, footer);
+        return card;
     }
 
     private void showOpenSourceLicenses() {
@@ -320,159 +673,105 @@ public class SettingsDialog extends JDialog {
                 I18n.trEn("Açık Kaynak Bileşenler ve Lisanslar", "Open Source Components & Licenses"),
                 "MIT & Apache License 2.0",
                 """
-                SUBGUARD AÇIK KAYNAK BİLEŞEN LİSANSLARI
+                SUBLOOM AÇIK KAYNAK BİLEŞEN LİSANSLARI
 
-                1. SubGuard Core Application — MIT License
-                2. FlatLaf (FormDev Software GmbH) — Apache License 2.0
+                1. SubLoom Core Application — MIT License
+                2. OpenJFX (JavaFX UI Toolkit) — GPLv2 with Classpath Exception
                 3. SQLite JDBC Driver (Xerial) — Apache License 2.0
                 4. Apache PDFBox / FontBox — Apache License 2.0
                 5. Google API Client & Gmail API Services — Apache License 2.0
-                6. AngustMail / Jakarta Mail — EPL 2.0 / GPLv2 with Classpath Exception
+                6. Angus Mail / Jakarta Mail — EPL 2.0 / GPLv2 with Classpath Exception
                 7. JUnit 5 (Jupiter) — Eclipse Public License v2.0
                 """
         );
-        new ContractViewerDialog(this, ossDoc, "MIT & Apache 2.0").setVisible(true);
+        ContractViewerDialog.showFx(dialog, ossDoc, "MIT & Apache 2.0");
     }
 
-    // 8.4 Tutorial ve Yardım
-    private JComponent createTutorialTab() {
-        JPanel card = createTabCard(
-                I18n.trEn("Tutorial ve Yardım", "Tutorial & Help"),
-                I18n.trEn("Adım adım başlangıç rehberini mevcut aboneliklerinizi sıfırlamadan yeniden başlatabilirsiniz.",
-                        "Restart the step-by-step interactive guide without resetting your existing subscriptions.")
+    // 6. Rehber ve Hesap Yönetimi
+    private Node createAccountAndHelpTab() {
+        VBox card = createCardContainer(
+                I18n.trEn("Rehber, Hesap ve Uygulama Bilgileri", "Guide, Account & About SubLoom"),
+                I18n.trEn("5 adımlı interaktif kullanım rehberini inceleyin, aktif hesap bilgilerinizi görüntüleyin veya oturumu yönetin.",
+                        "Explore the 5-step interactive guide, view active account details, or manage your session.")
         );
 
-        JPanel body = new JPanel(new BorderLayout(0, 14));
-        body.setOpaque(false);
+        // 1. Gömülü 5 Adımlı İnteraktif Rehber (Tutorial)
+        VBox tutorialSection = new VBox(8);
+        Label lblGuideTitle = new Label(I18n.trEn("İnteraktif Başlangıç Rehberi (5 Adım)", "Interactive Quick Start Guide (5 Steps)"));
+        lblGuideTitle.getStyleClass().add("section-title");
 
-        JPanel guideBox = new JPanel(new BorderLayout(0, 8));
-        ThemePalette.styleElevatedCard(guideBox, 12, 14, 16, 14, 16);
-        JLabel lblGuide = new JLabel("<html><body style='width: 470px'>" + I18n.trEn(
-                "<b>Temel Kullanım Rehberi:</b><br/>"
-                        + "• <b>Abonelik Ekleme:</b> Abonelikler ekranından veya genel bakıştan yeni abonelik ekleyebilir, hazır şablon seçebilirsiniz.<br/>"
-                        + "• <b>Fatura & Ekstre Tara:</b> EML e-postalarını, CSV banka ekstrelerini veya PDF faturalarını tarayabilirsiniz.<br/>"
-                        + "• <b>İptal Planlama:</b> Bir aboneliği seçip 'İptal Planla / Hatırlatıcı' ile yenileme öncesi uyarı kurabilirsiniz.",
-                "<b>Quick Usage Guide:</b><br/>"
-                        + "• <b>Add Subscription:</b> Add manually from Overview/Subscriptions or pick from 20+ preset templates.<br/>"
-                        + "• <b>Scan Invoices & Statements:</b> Scan EML receipts, CSV bank statements, or PDF invoices.<br/>"
-                        + "• <b>Cancellation Planning:</b> Schedule reminders before renewal and open official provider links."
-        ) + "</body></html>");
-        lblGuide.setFont(lblGuide.getFont().deriveFont(Font.PLAIN, 12.5f));
-        lblGuide.setForeground(ThemePalette.textSecondary());
-        guideBox.add(lblGuide, BorderLayout.CENTER);
-
-        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        btnPanel.setOpaque(false);
-        JButton btnRestart = new JButton(I18n.trEn("Uygulama Turunu (Tutorial) Yeniden Başlat", "Restart Interactive Tutorial"));
-        btnRestart.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default; margin: 8,16,8,16");
-        btnRestart.setFont(btnRestart.getFont().deriveFont(Font.BOLD, 12.5f));
-        btnRestart.addActionListener(e -> {
-            dispose();
-            if (onRestartTutorialRequested != null) {
-                onRestartTutorialRequested.run();
-            }
-        });
-        btnPanel.add(btnRestart);
-
-        body.add(guideBox, BorderLayout.NORTH);
-        body.add(btnPanel, BorderLayout.CENTER);
-        card.add(body, BorderLayout.CENTER);
-        return (JComponent) card.getParent();
-    }
-
-    // 8.5 Hesap ve Çalışma Alanı
-    private JComponent createAccountTab() {
-        JPanel card = createTabCard(
-                I18n.trEn("Hesap ve Çalışma Alanı", "Account & Workspace"),
-                I18n.trEn("Aktif hesap bilgilerinizi görüntüleyin, çalışma alanı değiştirin veya oturumu kapatın.",
-                        "View your active account details, switch workspaces, or sign out.")
-        );
-
-        JPanel infoBox = new JPanel(new GridLayout(account.isCompanyAccount() ? 5 : 4, 1, 0, 6));
-        ThemePalette.styleElevatedCard(infoBox, 12, 14, 16, 14, 16);
-
-        infoBox.add(makeInfoLabel(I18n.trEn("Hesap Türü: ", "Account Type: "), account.getAccountType().getDisplayName()));
-        infoBox.add(makeInfoLabel(I18n.trEn("Ad / Hesap Sahibi: ", "Display Name: "), account.getDisplayName()));
-        infoBox.add(makeInfoLabel(I18n.trEn("E-Posta Adresi: ", "Email Address: "), account.getEmail()));
-        if (account.isCompanyAccount()) {
-            infoBox.add(makeInfoLabel(I18n.trEn("Şirket / Çalışma Alanı: ", "Company Workspace: "), account.getWorkspaceName()));
-            infoBox.add(makeInfoLabel(I18n.trEn("Varsayılan Birim & Saat Dilimi: ", "Default Currency & Timezone: "),
-                    account.getDefaultCurrency().name() + " • " + account.getTimeZone()));
-        } else {
-            infoBox.add(makeInfoLabel(I18n.trEn("Kayıt Tarihi: ", "Created At: "), account.getCreatedAt().replace('T', ' ')));
-        }
-
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        actions.setOpaque(false);
-
-        JButton btnSwitch = new JButton(I18n.trEn("Hesap Değiştir / Oturumu Kapat", "Switch Account / Sign Out"));
-        btnSwitch.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 7,14,7,14");
-        btnSwitch.setFont(btnSwitch.getFont().deriveFont(Font.BOLD, 12f));
-        btnSwitch.addActionListener(e -> {
-            dispose();
-            if (onSwitchOrLogoutRequested != null) {
-                onSwitchOrLogoutRequested.run();
-            }
-        });
-
-        JButton btnDeleteAcc = new JButton(I18n.trEn("Bu Hesabı ve Verilerini Sil", "Delete This Account & Data"));
-        ThemePalette.styleTintedButton(btnDeleteAcc, 10, ThemePalette.danger(), "7,14,7,14");
-        btnDeleteAcc.setFont(btnDeleteAcc.getFont().deriveFont(Font.BOLD, 12f));
-        btnDeleteAcc.addActionListener(e -> {
-            int confirm = JOptionPane.showConfirmDialog(this,
-                    I18n.trEn("'" + account.getWorkspaceName() + "' hesabını ve bu çalışma alanına ait tüm abonelik verilerini kalıcı olarak silmek istiyor musunuz?",
-                            "Are you sure you want to permanently delete '" + account.getWorkspaceName() + "' and all its subscription records?"),
-                    I18n.trEn("Hesabı Sil", "Delete Account"),
-                    JOptionPane.YES_NO_OPTION,
-                    JOptionPane.WARNING_MESSAGE);
-            if (confirm == JOptionPane.YES_OPTION) {
-                dispose();
-                if (onDeleteAccountRequested != null) {
-                    onDeleteAccountRequested.run();
+        VBox embeddedTutorial = TutorialDialog.createEmbeddedGuidePane(
+                account.getAccountType(),
+                onOpenAddSubscriptionRequested != null ? () -> {
+                    pendingAfterCloseAction = onOpenAddSubscriptionRequested;
+                    dialog.close();
+                } : null,
+                onNavigateRemindersRequested != null ? () -> {
+                    pendingAfterCloseAction = onNavigateRemindersRequested;
+                    dialog.close();
+                } : null,
+                () -> {
+                    pendingAfterCloseAction = onRestartTutorialRequested;
+                    dialog.close();
                 }
+        );
+        tutorialSection.getChildren().addAll(lblGuideTitle, embeddedTutorial);
+
+        // 2. Aktif Hesap Bilgileri ve Oturum Yönetimi
+        VBox infoBox = new VBox(6);
+        infoBox.getStyleClass().add("elevated-card");
+        infoBox.getChildren().addAll(
+                makeInfoRow(I18n.trEn("Uygulama:", "Application:"), "SubLoom v2.0.0 (JavaFX 17 • SQLite • Local-First)"),
+                makeInfoRow(I18n.trEn("Hesap Türü:", "Account Type:"), account.getAccountType().getDisplayName()),
+                makeInfoRow(I18n.trEn("Hesap Sahibi:", "Owner:"), account.getDisplayName() + " (" + account.getEmail() + ")"),
+                makeInfoRow(I18n.trEn("Çalışma Alanı:", "Workspace:"), account.getWorkspaceName())
+        );
+
+        HBox actionRow = new HBox(10);
+        actionRow.setAlignment(Pos.CENTER_LEFT);
+
+        Button btnSwitch = new Button(I18n.trEn("Hesap Değiştir / Oturumu Kapat", "Switch Account / Sign Out"),
+                FxIcons.svg(FxIcons.Logout, 14, ThemePalette.fxTextPrimary()));
+        btnSwitch.getStyleClass().add("btn-secondary");
+        btnSwitch.setMinWidth(Region.USE_PREF_SIZE);
+        btnSwitch.setOnAction(e -> {
+            pendingAfterCloseAction = onSwitchOrLogoutRequested;
+            dialog.close();
+        });
+
+        Region actionSpacer = new Region();
+        HBox.setHgrow(actionSpacer, Priority.ALWAYS);
+
+        Button btnDelete = new Button(I18n.trEn("Hesabı Sil", "Delete Account"),
+                FxIcons.svg(FxIcons.Trash, 14, ThemePalette.fxDanger()));
+        btnDelete.getStyleClass().add("btn-danger");
+        btnDelete.setMinWidth(Region.USE_PREF_SIZE);
+        btnDelete.setOnAction(e -> {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    I18n.trEn("'" + account.getWorkspaceName() + "' hesabını ve tüm abonelik verilerini kalıcı olarak silmek istiyor musunuz?",
+                            "Are you sure you want to permanently delete '" + account.getWorkspaceName() + "' and all its subscription data?"),
+                    ButtonType.YES, ButtonType.NO);
+            confirm.initOwner(dialog);
+            confirm.setTitle(I18n.trEn("Hesabı Sil", "Delete Account"));
+            Optional<ButtonType> res = confirm.showAndWait();
+            if (res.isPresent() && res.get() == ButtonType.YES) {
+                pendingAfterCloseAction = onDeleteAccountRequested;
+                dialog.close();
             }
         });
 
-        actions.add(btnSwitch);
-        actions.add(btnDeleteAcc);
-
-        JPanel centerWrap = new JPanel(new BorderLayout(0, 16));
-        centerWrap.setOpaque(false);
-        centerWrap.add(infoBox, BorderLayout.NORTH);
-        centerWrap.add(actions, BorderLayout.CENTER);
-
-        card.add(centerWrap, BorderLayout.CENTER);
-        return (JComponent) card.getParent();
+        actionRow.getChildren().addAll(btnSwitch, actionSpacer, btnDelete);
+        card.getChildren().addAll(tutorialSection, infoBox, actionRow);
+        return card;
     }
 
-    private JLabel makeInfoLabel(String key, String value) {
-        JLabel l = new JLabel("<html><b>" + key + "</b> " + value + "</html>");
-        l.setFont(l.getFont().deriveFont(Font.PLAIN, 12.5f));
-        l.setForeground(ThemePalette.textPrimary());
-        return l;
-    }
-
-    // 8.6 Uygulama Bilgileri
-    private JComponent createAboutTab() {
-        JPanel card = createTabCard(
-                I18n.trEn("Uygulama Bilgileri", "Application Information"),
-                I18n.trEn("SubGuard Abonelik Yönetim Platformu sürüm ve lisans bilgileri.",
-                        "SubGuard Subscription Management Platform version and license details.")
-        );
-
-        JPanel box = new JPanel(new GridLayout(5, 1, 0, 8));
-        ThemePalette.styleElevatedCard(box, 12, 16, 18, 16, 18);
-
-        box.add(makeInfoLabel(I18n.trEn("Uygulama Adı: ", "Application Name: "), "SubGuard — Abonelik Yönetim Platformu"));
-        box.add(makeInfoLabel(I18n.trEn("Sürüm Numarası: ", "Version: "), "2.0.0 (Java 17 • FlatLaf • SQLite)"));
-        box.add(makeInfoLabel(I18n.trEn("Lisans: ", "License: "), "MIT License (Open Source)"));
-        box.add(makeInfoLabel(I18n.trEn("Mimari: ", "Architecture: "), "Local-First • Kişisel Kullanım & Şirket Yönetimi Çift Modlu"));
-        box.add(makeInfoLabel(I18n.trEn("Proje Bağlantısı: ", "Project Repository: "), "https://github.com/CoskunKaan1/SubGuard"));
-
-        JPanel wrap = new JPanel(new BorderLayout());
-        wrap.setOpaque(false);
-        wrap.add(box, BorderLayout.NORTH);
-        card.add(wrap, BorderLayout.CENTER);
-        return (JComponent) card.getParent();
+    private HBox makeInfoRow(String key, String val) {
+        HBox row = new HBox(8);
+        Label k = new Label(key);
+        k.setStyle("-fx-font-weight: 700; -fx-min-width: 120px;");
+        Label v = new Label(val);
+        v.getStyleClass().add("card-metric-sub");
+        row.getChildren().addAll(k, v);
+        return row;
     }
 }

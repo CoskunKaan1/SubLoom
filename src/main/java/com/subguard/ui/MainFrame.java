@@ -1,6 +1,5 @@
 package com.subguard.ui;
 
-import com.formdev.flatlaf.FlatClientProperties;
 import com.subguard.exception.BudgetExceededException;
 import com.subguard.exception.InvalidAmountException;
 import com.subguard.model.AccountType;
@@ -19,41 +18,42 @@ import com.subguard.service.AccountSecurityService;
 import com.subguard.service.BudgetAnalysisService;
 import com.subguard.service.ReportExportService;
 import com.subguard.util.I18n;
+import javafx.application.Platform;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.FXCollections;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.stage.FileChooser;
+import javafx.stage.Stage;
 
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
-import javax.swing.filechooser.FileNameExtensionFilter;
-import javax.swing.table.DefaultTableCellRenderer;
-import javax.swing.table.TableColumn;
-import javax.swing.table.TableRowSorter;
-import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
-import java.awt.geom.RoundRectangle2D;
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Çift Modlu (Kişisel Kullanım & Şirket Yönetimi) Modern Masaüstü Ana Penceresi.
- * Kullanıcının hesap türüne göre sol navigasyon menüsünü, ekranları, tablo sütunlarını,
- * adım adım başlangıç rehberini (Tutorial) ve bağımsız Ayarlar penceresini yönetir.
+ * SubLoom Çift Modlu (Bireysel Kullanım & Şirket Yönetimi) Modern JavaFX Ana Penceresi.
+ * - Bireysel Kullanım (AccountType.PERSONAL): Açılışta doğrudan "Aboneliklerim" ekranını açar;
+ *   bütçe limiti olmadan 3 harcama özeti kartı, modern fintech abonelik kartları ve kategori kırılımı sunar.
+ *   Döviz kurları ve yedekleme araçları Ayarlar penceresindedir.
+ * - Şirket Yönetimi (AccountType.COMPANY): Kurumsal KPI şeridi, lisans koltukları, departman maliyetleri,
+ *   4'lü analitik grafikler ve kurumsal bütçe kontrolü sunar.
  */
-public class MainFrame extends JFrame implements BudgetObserver {
+public class MainFrame implements BudgetObserver {
 
-    private static final String VIEW_PERSONAL_OVERVIEW = "PERSONAL_OVERVIEW_VIEW";
     private static final String VIEW_SUBSCRIPTIONS = "SUBSCRIPTIONS_VIEW";
     private static final String VIEW_COMPANY_LICENSES = "COMPANY_LICENSES_VIEW";
     private static final String VIEW_ANALYTICS = "ANALYTICS_VIEW";
     private static final String VIEW_ADVISOR = "ADVISOR_VIEW";
 
+    private final Stage stage = new Stage();
     private final BudgetAnalysisService budgetService;
     private final TcmbLiveExchangeRateProvider rateProvider;
     private final ReportExportService exportService = new ReportExportService();
@@ -62,56 +62,57 @@ public class MainFrame extends JFrame implements BudgetObserver {
     private final AccountRepository accountRepository;
     private final Runnable onSwitchWorkspaceCallback;
 
-    private final PersonalOverviewPanel personalOverviewPanel;
     private final DashboardSummaryPanel summaryPanel;
+    private final PersonalOverviewPanel personalCategoryStrip;
     private final CompanyLicenseAndDeptPanel companyLicensePanel;
     private final AnalyticsChartPanel analyticsChartPanel;
     private final SmartAdvisorAndCalendarPanel advisorAndCalendarPanel;
-    private final FinancialRecordTableModel tableModel;
-    private final JTable recordTable;
 
-    private final CardLayout contentCardLayout = new CardLayout();
-    private final JPanel contentCardContainer = new JPanel(contentCardLayout);
-    private final List<Runnable> themeUpdaters = new ArrayList<>();
-    private final List<JButton> navButtons = new ArrayList<>();
-    private String currentView;
+    private final StackPane contentCardContainer = new StackPane();
+    private Node subscriptionsPageNode;
+    private final List<Button> navButtons = new ArrayList<>();
+    private String currentView = VIEW_SUBSCRIPTIONS;
 
     // Navigasyon Butonları
-    private final JButton btnNavPersonalOverview = new JButton();
-    private final JButton btnNavSubscriptions = new JButton();
-    private final JButton btnNavCompanyLicenses = new JButton();
-    private final JButton btnNavAnalytics = new JButton();
-    private final JButton btnNavAdvisor = new JButton();
-    private final JButton btnNavSettings = new JButton();
+    private final Button btnNavSubscriptions = new Button();
+    private final Button btnNavCompanyLicenses = new Button();
+    private final Button btnNavAnalytics = new Button();
+    private final Button btnNavAdvisor = new Button();
+    private final Button btnNavSettings = new Button();
 
     // Üst Sayfa Başlığı Bileşenleri
-    private final JLabel lblPageTitle = new JLabel();
-    private final JLabel lblPageSubtitle = new JLabel();
-    private final JButton btnUpcomingAlertBadge = new JButton();
+    private final Label lblPageTitle = new Label();
+    private final Label lblPageSubtitle = new Label();
+    private final Button btnUpcomingAlertBadge = new Button();
 
     // Arama ve Filtre Bileşenleri
-    private final JTextField txtSearch = new JTextField(16);
-    private final JComboBox<Object> cmbCategoryFilter = new JComboBox<>();
-    private final JComboBox<String> cmbStatusFilter = new JComboBox<>(new String[]{
-            I18n.trEn("Tümü", "All"), I18n.trEn("Aktif", "Active"), I18n.trEn("Pasif", "Paused"),
-            I18n.trEn("İptal Planlandı", "Cancel Planned"), I18n.trEn("Tek Seferlik", "One-Time")
-    });
+    private final TextField txtSearch = new TextField();
+    private final ComboBox<Object> cmbCategoryFilter = new ComboBox<>();
+    private final ComboBox<String> cmbStatusFilter = new ComboBox<>();
 
-    // Bağlamsal Tablo Aksiyon Butonları
-    private final JButton btnCancelPlan = new JButton();
-    private final JButton btnEdit = new JButton();
-    private final JButton btnToggleActive = new JButton();
-    private final JButton btnQuickAnnual = new JButton();
-    private final JButton btnDelete = new JButton();
+    // Bireysel Mod Abonelik Kart Listesi & Şirket Modu Tablosu
+    private final VBox personalCardsContainer = new VBox(10);
+    private final TableView<FinancialRecord> companyTable = new TableView<>();
+    private FinancialRecord selectedRecord;
 
-    // Yan Menü Alt Bilgi & Kur Kartı Bileşenleri
-    private final JLabel lblSidebarUsd = new JLabel("0.00 ₺");
-    private final JLabel lblSidebarEur = new JLabel("0.00 ₺");
-    private final JLabel lblSidebarGbp = new JLabel("0.00 ₺");
-    private final JButton btnBudgetBadge = new JButton();
-    private final JLabel lblStatusBar = new JLabel();
+    // Bağlamsal Aksiyon Butonları ve Dropdown Menüsü
+    private final Button btnCancelPlan = new Button();
+    private final Button btnEdit = new Button();
+    private final Button btnToggleActive = new Button();
+    private final Button btnQuickAnnual = new Button();
+    private final Button btnDelete = new Button();
+    private final MenuButton menuRecordActions = new MenuButton();
+    private final MenuItem miCancelPlan = new MenuItem();
+    private final MenuItem miToggleActive = new MenuItem();
+    private final MenuItem miQuickAnnual = new MenuItem();
+    private final MenuItem miDeleteRecord = new MenuItem();
 
-    private boolean darkThemeActive;
+    // Yan Menü Alt Bilgi & Kur Kartı Bileşenleri (Şirket Modu)
+    private final Label lblSidebarUsd = new Label("0.00 ₺");
+    private final Label lblSidebarEur = new Label("0.00 ₺");
+    private final Label lblSidebarGbp = new Label("0.00 ₺");
+    private final Button btnBudgetBadge = new Button();
+    private final Label lblStatusBar = new Label();
 
     public MainFrame(BudgetAnalysisService budgetService,
                      TcmbLiveExchangeRateProvider rateProvider,
@@ -125,48 +126,32 @@ public class MainFrame extends JFrame implements BudgetObserver {
                      UserAccount activeAccount,
                      AccountRepository accountRepository,
                      Runnable onSwitchWorkspaceCallback) {
-        super("SubGuard — " + activeAccount.getWorkspaceName() + " (" + activeAccount.getAccountType().getDisplayName() + ")");
         this.budgetService = budgetService;
         this.rateProvider = rateProvider;
         this.sqliteActive = sqliteActive;
         this.activeAccount = activeAccount;
         this.accountRepository = accountRepository;
         this.onSwitchWorkspaceCallback = onSwitchWorkspaceCallback;
-        this.darkThemeActive = AppConfigManager.getInstance().isDarkThemePreferred();
 
-        this.summaryPanel = new DashboardSummaryPanel(budgetService);
-        this.personalOverviewPanel = new PersonalOverviewPanel(
-                this::onAddRecordClicked,
-                () -> switchNavigation(VIEW_SUBSCRIPTIONS)
-        );
+        this.summaryPanel = new DashboardSummaryPanel(budgetService, activeAccount.getAccountType());
+        this.personalCategoryStrip = new PersonalOverviewPanel(this::onAddRecordClicked, null);
         this.companyLicensePanel = new CompanyLicenseAndDeptPanel(budgetService, this::refreshTableData);
         this.analyticsChartPanel = new AnalyticsChartPanel(budgetService);
         this.advisorAndCalendarPanel = new SmartAdvisorAndCalendarPanel(budgetService, this::refreshTableData);
-        this.tableModel = new FinancialRecordTableModel(budgetService);
-        this.tableModel.setAccountType(activeAccount.getAccountType());
-        this.recordTable = new JTable(tableModel);
 
         this.budgetService.addObserver(summaryPanel);
-        this.budgetService.addObserver(personalOverviewPanel);
-        this.budgetService.addObserver(companyLicensePanel);
-        this.budgetService.addObserver(analyticsChartPanel);
+        if (activeAccount.isPersonalAccount()) {
+            this.budgetService.addObserver(personalCategoryStrip);
+        } else {
+            this.budgetService.addObserver(companyLicensePanel);
+            this.budgetService.addObserver(analyticsChartPanel);
+        }
         this.budgetService.addObserver(advisorAndCalendarPanel);
         this.budgetService.addObserver(this);
 
-        this.currentView = activeAccount.isPersonalAccount() ? VIEW_PERSONAL_OVERVIEW : VIEW_SUBSCRIPTIONS;
-
-        initFrameSettings();
-        initComponents();
-        applyLocalizedTexts();
-        applyThemeStyles();
+        initStage();
         refreshTableData();
         updateLiveBadges();
-        notifySystemTrayIfUpcomingBills();
-
-        // İlk girişte Tutorial tamamlanmamışsa otomatik başlat
-        if (!activeAccount.isTutorialCompleted()) {
-            SwingUtilities.invokeLater(this::openTutorialDialog);
-        }
     }
 
     private static UserAccount createDefaultFallbackAccount() {
@@ -175,7 +160,7 @@ public class MainFrame extends JFrame implements BudgetObserver {
         UserAccount acc = new UserAccount(
                 AccountType.COMPANY,
                 "Varsayılan Kullanıcı",
-                "kullanici@subguard.local",
+                "kullanici@subloom.local",
                 "Varsayılan Çalışma Alanı",
                 hash, salt, Currency.TRY, "Europe/Istanbul"
         );
@@ -183,339 +168,255 @@ public class MainFrame extends JFrame implements BudgetObserver {
         return acc;
     }
 
-    private void initFrameSettings() {
-        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosing(WindowEvent e) {
-                onWindowClosingSaveAndExit();
-            }
+    private void initStage() {
+        stage.setTitle("SubLoom — " + activeAccount.getWorkspaceName()
+                + " (" + activeAccount.getAccountType().getDisplayName() + ")");
+        stage.setMinWidth(1150);
+        stage.setMinHeight(720);
+        stage.setMaximized(true);
+        stage.setOnCloseRequest(e -> {
+            e.consume();
+            onWindowClosingSaveAndExit();
         });
-        setSize(1380, 840);
-        setMinimumSize(new Dimension(1150, 700));
-        setLocationRelativeTo(null);
-        setLayout(new BorderLayout(0, 0));
+
+        BorderPane root = new BorderPane();
+        root.getStyleClass().add("root-pane");
+
+        root.setLeft(createSidebar());
+
+        BorderPane mainWorkspace = new BorderPane();
+        mainWorkspace.setPadding(new Insets(18, 24, 12, 24));
+        mainWorkspace.setTop(createPageHeader());
+
+        subscriptionsPageNode = createSubscriptionsManagementPage();
+        contentCardContainer.setPadding(new Insets(14, 0, 10, 0));
+        mainWorkspace.setCenter(contentCardContainer);
+        mainWorkspace.setBottom(createStatusBar());
+
+        root.setCenter(mainWorkspace);
+
+        Scene scene = new Scene(root, 1440, 860);
+        ThemePalette.applyFxTheme(scene);
+        stage.setScene(scene);
+
+        switchNavigation(VIEW_SUBSCRIPTIONS);
     }
 
-    private void initComponents() {
-        add(createSidebar(), BorderLayout.WEST);
+    private VBox createSidebar() {
+        VBox sidebar = new VBox(10);
+        sidebar.getStyleClass().add("sidebar-pane");
+        sidebar.setPrefWidth(268);
 
-        JPanel mainWorkspace = new JPanel(new BorderLayout(0, 14));
-        mainWorkspace.setBorder(new EmptyBorder(16, 22, 12, 22));
-        themeUpdaters.add(() -> mainWorkspace.setBackground(ThemePalette.bgBase()));
+        // Marka Başlığı (SubLoom)
+        HBox brandRow = new HBox(12);
+        brandRow.setAlignment(Pos.CENTER_LEFT);
+        brandRow.setPadding(new Insets(0, 4, 10, 4));
 
-        mainWorkspace.add(createPageHeader(), BorderLayout.NORTH);
+        StackPane brandIcon = FxIcons.createBrandBadge(38);
+        VBox brandText = new VBox(2);
+        Label lblBrand = new Label("SubLoom");
+        lblBrand.getStyleClass().add("section-title");
+        lblBrand.setStyle("-fx-font-size: 17px; -fx-font-weight: 800;");
 
-        contentCardContainer.setOpaque(false);
-        contentCardContainer.add(personalOverviewPanel, VIEW_PERSONAL_OVERVIEW);
-        contentCardContainer.add(createSubscriptionsManagementPage(), VIEW_SUBSCRIPTIONS);
-        contentCardContainer.add(companyLicensePanel, VIEW_COMPANY_LICENSES);
-        contentCardContainer.add(analyticsChartPanel, VIEW_ANALYTICS);
-        contentCardContainer.add(advisorAndCalendarPanel, VIEW_ADVISOR);
+        Label lblTag = new Label(activeAccount.getAccountType().getDisplayName());
+        lblTag.getStyleClass().add(activeAccount.isCompanyAccount() ? "badge-purple" : "badge-primary");
+        brandText.getChildren().addAll(lblBrand, lblTag);
+        brandRow.getChildren().addAll(brandIcon, brandText);
 
-        mainWorkspace.add(contentCardContainer, BorderLayout.CENTER);
-        mainWorkspace.add(createStatusBar(), BorderLayout.SOUTH);
+        // Fatura & Ekstre Tara Butonu
+        Button btnScanInvoices = new Button(
+                I18n.t("btn.scan.invoices", "Fatura & Ekstre Tara"),
+                FxIcons.svg(FxIcons.SearchScan, 15, ThemePalette.fxInfo())
+        );
+        btnScanInvoices.getStyleClass().add("btn-secondary");
+        btnScanInvoices.setMaxWidth(Double.MAX_VALUE);
+        btnScanInvoices.setAlignment(Pos.CENTER_LEFT);
+        btnScanInvoices.setGraphicTextGap(10);
+        FxAnimations.attachButtonMicroInteraction(btnScanInvoices);
+        btnScanInvoices.setOnAction(e -> onScanInvoicesClicked());
 
-        add(mainWorkspace, BorderLayout.CENTER);
-        switchNavigation(currentView);
-    }
-
-    private void applyLocalizedTexts() {
-        setTitle("SubGuard — " + activeAccount.getWorkspaceName() + " (" + activeAccount.getAccountType().getDisplayName() + ")");
-
-        if (activeAccount.isPersonalAccount()) {
-            btnNavPersonalOverview.setText(I18n.t("nav.personal.overview", "Genel Bakış"));
-            btnNavSubscriptions.setText(I18n.t("nav.personal.subs", "Aboneliklerim"));
-            btnNavAdvisor.setText(I18n.t("nav.personal.payments", "Ödemeler ve Hatırlatıcılar"));
-            btnNavSettings.setText(I18n.t("nav.personal.settings", "Ayarlar"));
-        } else {
-            btnNavSubscriptions.setText(I18n.t("nav.company.overview", "Genel Bakış & Abonelikler"));
-            btnNavCompanyLicenses.setText(I18n.t("nav.company.licenses", "Lisanslar ve Kullanımlar"));
-            btnNavAnalytics.setText(I18n.t("nav.company.reports", "Maliyetler ve Raporlar"));
-            btnNavAdvisor.setText(I18n.t("nav.company.renewals", "Yenilemeler ve Hatırlatıcılar"));
-            btnNavSettings.setText(I18n.t("nav.company.settings", "Ayarlar"));
-        }
-
-        btnCancelPlan.setText(I18n.t("btn.cancel.plan", "İptal Planla / Hatırlatıcı"));
-        btnEdit.setText(I18n.t("btn.edit", "Düzenle"));
-        btnToggleActive.setText(I18n.t("btn.toggle", "Duraklat / Aktif"));
-        btnQuickAnnual.setText(I18n.t("btn.annual", "Yıllığa Geçir (%17)"));
-        btnDelete.setText(I18n.t("btn.delete", "Sil"));
-
-        txtSearch.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT,
-                I18n.t("search.placeholder", "Abonelik adı, e-posta veya sağlayıcı ara..."));
-        tableModel.setAccountType(activeAccount.getAccountType());
-        hideTechnicalIdColumn();
-        configureColumnWidthsAndRenderers();
-    }
-
-    private JPanel createSidebar() {
-        JPanel sidebar = new JPanel(new BorderLayout(0, 12));
-        sidebar.setPreferredSize(new Dimension(266, 0));
-
-        JPanel topBox = new JPanel(new GridBagLayout());
-        topBox.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridx = 0;
-        gbc.weightx = 1.0;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.anchor = GridBagConstraints.NORTHWEST;
-
-        // Marka ve Aktif Çalışma Alanı Rozeti
-        JPanel brandRow = new JPanel(new BorderLayout(12, 0));
-        brandRow.setOpaque(false);
-        brandRow.setBorder(new EmptyBorder(0, 2, 12, 2));
-
-        JComponent shieldIcon = createBrandShieldIcon();
-        JPanel brandText = new JPanel(new GridLayout(2, 1, 0, 1));
-        brandText.setOpaque(false);
-        JLabel lblBrand = new JLabel(activeAccount.getWorkspaceName());
-        lblBrand.setFont(lblBrand.getFont().deriveFont(Font.BOLD, 15.5f));
-        JLabel lblTag = new JLabel((activeAccount.isCompanyAccount() ? "" : "")
-                + activeAccount.getAccountType().getDisplayName());
-        lblTag.setFont(lblTag.getFont().deriveFont(Font.BOLD, 11.5f));
-        brandText.add(lblBrand);
-        brandText.add(lblTag);
-
-        brandRow.add(shieldIcon, BorderLayout.WEST);
-        brandRow.add(brandText, BorderLayout.CENTER);
-
-        int gridRow = 0;
-        gbc.gridy = gridRow++;
-        gbc.insets = new Insets(0, 0, 4, 0);
-        topBox.add(brandRow, gbc);
-
-        // İkincil Aksiyon: Fatura & Ekstre Tara
-        JButton btnScanInvoices = new JButton(I18n.t("btn.scan.invoices", "Fatura & Ekstre Tara"));
-        btnScanInvoices.setFont(btnScanInvoices.getFont().deriveFont(Font.BOLD, 12f));
-        btnScanInvoices.setToolTipText(I18n.trEn(
-                "Gmail (OAuth), EML, CSV Kredi Kartı Ekstresi veya PDF Fatura/Ekstre tara",
-                "Scan Gmail (OAuth), EML, CSV Card Statement, or PDF Invoice"));
-        btnScanInvoices.addActionListener(e -> onScanInvoicesClicked());
-
-        gbc.gridy = gridRow++;
-        gbc.insets = new Insets(0, 0, 14, 0);
-        topBox.add(btnScanInvoices, gbc);
-
-        // Navigasyon Bölüm Başlığı
-        JLabel lblMenuSection = new JLabel(activeAccount.isPersonalAccount()
-                ? I18n.trEn("KİŞİSEL MENÜ", "PERSONAL MENU")
+        Label lblMenuSection = new Label(activeAccount.isPersonalAccount()
+                ? I18n.trEn("BİREYSEL MENÜ", "PERSONAL MENU")
                 : I18n.trEn("ŞİRKET YÖNETİM MENÜSÜ", "COMPANY WORKSPACE MENU"));
-        lblMenuSection.setFont(lblMenuSection.getFont().deriveFont(Font.BOLD, 10.5f));
-        lblMenuSection.setBorder(new EmptyBorder(0, 6, 4, 0));
+        lblMenuSection.getStyleClass().add("sidebar-section-label");
 
-        gbc.gridy = gridRow++;
-        gbc.insets = new Insets(0, 0, 4, 0);
-        topBox.add(lblMenuSection, gbc);
+        sidebar.getChildren().addAll(brandRow, btnScanInvoices, lblMenuSection);
 
         navButtons.clear();
         if (activeAccount.isPersonalAccount()) {
-            // Kişisel Kullanım Menüsü: 1. Genel Bakış, 2. Aboneliklerim, 3. Ödemeler ve Hatırlatıcılar, 4. Ayarlar
-            styleSidebarNavButton(btnNavPersonalOverview, VIEW_PERSONAL_OVERVIEW);
-            styleSidebarNavButton(btnNavSubscriptions, VIEW_SUBSCRIPTIONS);
-            styleSidebarNavButton(btnNavAdvisor, VIEW_ADVISOR);
+            // Bireysel Mod: Ayrı "Genel Bakış" sekmesi kaldırıldı; doğrudan Aboneliklerim ekranıyla açılır
+            configureNavButton(btnNavSubscriptions,
+                    I18n.t("nav.personal.subs", "Aboneliklerim"),
+                    FxIcons.CreditCard, VIEW_SUBSCRIPTIONS);
+            configureNavButton(btnNavAdvisor,
+                    I18n.t("nav.personal.payments", "Ödemeler ve Hatırlatıcılar"),
+                    FxIcons.Calendar, VIEW_ADVISOR);
 
-            gbc.gridy = gridRow++;
-            topBox.add(btnNavPersonalOverview, gbc);
-            gbc.gridy = gridRow++;
-            topBox.add(btnNavSubscriptions, gbc);
-            gbc.gridy = gridRow++;
-            topBox.add(btnNavAdvisor, gbc);
+            sidebar.getChildren().addAll(btnNavSubscriptions, btnNavAdvisor);
         } else {
-            // Şirket Yönetimi Menüsü: 1. Genel Bakış & Abonelikler, 2. Lisanslar ve Kullanımlar, 3. Maliyetler ve Raporlar, 4. Yenilemeler ve Hatırlatıcılar, 5. Ayarlar
-            styleSidebarNavButton(btnNavSubscriptions, VIEW_SUBSCRIPTIONS);
-            styleSidebarNavButton(btnNavCompanyLicenses, VIEW_COMPANY_LICENSES);
-            styleSidebarNavButton(btnNavAnalytics, VIEW_ANALYTICS);
-            styleSidebarNavButton(btnNavAdvisor, VIEW_ADVISOR);
+            // Şirket Modu
+            configureNavButton(btnNavSubscriptions,
+                    I18n.t("nav.company.overview", "Genel Bakış & Abonelikler"),
+                    FxIcons.Dashboard, VIEW_SUBSCRIPTIONS);
+            configureNavButton(btnNavCompanyLicenses,
+                    I18n.t("nav.company.licenses", "Lisanslar ve Kullanımlar"),
+                    FxIcons.Users, VIEW_COMPANY_LICENSES);
+            configureNavButton(btnNavAnalytics,
+                    I18n.t("nav.company.reports", "Maliyetler ve Raporlar"),
+                    FxIcons.ChartPie, VIEW_ANALYTICS);
+            configureNavButton(btnNavAdvisor,
+                    I18n.t("nav.company.renewals", "Yenilemeler ve Hatırlatıcılar"),
+                    FxIcons.Calendar, VIEW_ADVISOR);
 
-            gbc.gridy = gridRow++;
-            topBox.add(btnNavSubscriptions, gbc);
-            gbc.gridy = gridRow++;
-            topBox.add(btnNavCompanyLicenses, gbc);
-            gbc.gridy = gridRow++;
-            topBox.add(btnNavAnalytics, gbc);
-            gbc.gridy = gridRow++;
-            topBox.add(btnNavAdvisor, gbc);
+            sidebar.getChildren().addAll(
+                    btnNavSubscriptions, btnNavCompanyLicenses, btnNavAnalytics, btnNavAdvisor
+            );
         }
 
-        // Ayarlar Butonu (Ayrı Kategorili Pencere Açar)
-        btnNavSettings.setHorizontalAlignment(SwingConstants.LEFT);
-        btnNavSettings.setFont(btnNavSettings.getFont().deriveFont(Font.PLAIN, 12.5f));
-        btnNavSettings.addActionListener(e -> openSettingsDialog());
-        gbc.gridy = gridRow;
-        gbc.insets = new Insets(4, 0, 0, 0);
-        topBox.add(btnNavSettings, gbc);
+        // Ayarlar Butonu
+        btnNavSettings.setText(I18n.t("nav.personal.settings", "Ayarlar"));
+        btnNavSettings.setGraphic(FxIcons.svg(FxIcons.Settings, 16, ThemePalette.fxTextSecondary()));
+        btnNavSettings.setGraphicTextGap(10);
+        btnNavSettings.setMaxWidth(Double.MAX_VALUE);
+        btnNavSettings.setAlignment(Pos.CENTER_LEFT);
+        btnNavSettings.getStyleClass().add("nav-button");
+        btnNavSettings.getProperties().put("svgPath", FxIcons.Settings);
+        FxAnimations.attachSidebarNavHover(btnNavSettings);
+        btnNavSettings.setOnAction(e -> openSettingsDialog());
+        sidebar.getChildren().add(btnNavSettings);
 
-        // Alt Kısım: TCMB Kur Kartı + Bütçe + Yedekleme + Hesap Değiştir
-        JPanel bottomBox = new JPanel(new GridBagLayout());
-        bottomBox.setOpaque(false);
-        GridBagConstraints bGbc = new GridBagConstraints();
-        bGbc.gridx = 0;
-        bGbc.weightx = 1.0;
-        bGbc.fill = GridBagConstraints.HORIZONTAL;
+        Region spacer = new Region();
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+        sidebar.getChildren().add(spacer);
 
-        JPanel fxCard = new JPanel(new BorderLayout(0, 6));
-        JPanel fxTop = new JPanel(new BorderLayout(6, 0));
-        fxTop.setOpaque(false);
-        JLabel lblFxTitle = new JLabel(I18n.trEn("TCMB Döviz Kurları", "TCMB FX Rates"));
-        lblFxTitle.setFont(lblFxTitle.getFont().deriveFont(Font.BOLD, 11.5f));
+        // Şirket Modunda Yan Menü Altında TCMB Kur Kartı ve Kurumsal Bütçe Limiti Gösterilir
+        // (Bireysel modda döviz kuru ve yedekleme Ayarlar'a taşınmıştır, bütçe limiti ise tamamen kaldırılmıştır)
+        if (activeAccount.isCompanyAccount()) {
+            VBox fxCard = new VBox(6);
+            fxCard.getStyleClass().add("elevated-card");
 
-        JButton btnRefreshFx = new JButton(I18n.trEn("Yenile", "Sync"));
-        btnRefreshFx.putClientProperty(FlatClientProperties.STYLE, "arc: 8; margin: 2,8,2,8");
-        btnRefreshFx.setFont(btnRefreshFx.getFont().deriveFont(Font.PLAIN, 10.5f));
-        btnRefreshFx.addActionListener(e -> onFetchLiveRatesClicked(btnRefreshFx));
+            HBox fxTop = new HBox(6);
+            fxTop.setAlignment(Pos.CENTER_LEFT);
+            Label lblFxTitle = new Label(I18n.trEn("TCMB Döviz Kurları", "TCMB FX Rates"));
+            lblFxTitle.setStyle("-fx-font-weight: 700; -fx-font-size: 11.5px;");
+            Region fxSp = new Region();
+            HBox.setHgrow(fxSp, Priority.ALWAYS);
 
-        fxTop.add(lblFxTitle, BorderLayout.WEST);
-        fxTop.add(btnRefreshFx, BorderLayout.EAST);
+            Button btnRefreshFx = new Button(I18n.trEn("Yenile", "Sync"));
+            btnRefreshFx.getStyleClass().add("btn-ghost");
+            btnRefreshFx.setStyle("-fx-font-size: 11px; -fx-padding: 2 8 2 8;");
+            btnRefreshFx.setOnAction(e -> onFetchLiveRatesClicked(btnRefreshFx));
+            fxTop.getChildren().addAll(lblFxTitle, fxSp, btnRefreshFx);
 
-        JPanel fxGrid = new JPanel(new GridLayout(3, 1, 0, 3));
-        fxGrid.setOpaque(false);
-        JLabel lblUsdKey = new JLabel("$  USD");
-        JLabel lblEurKey = new JLabel("€  EUR");
-        JLabel lblGbpKey = new JLabel("£  GBP");
+            Button btnAllRates = new Button(I18n.trEn("Tüm Global Kurları Gör (11 Döviz) →", "All Global Currencies (11 FX) →"));
+            btnAllRates.getStyleClass().add("btn-ghost");
+            btnAllRates.setMaxWidth(Double.MAX_VALUE);
+            btnAllRates.setStyle("-fx-font-size: 10.5px; -fx-padding: 3 4 1 4;");
+            btnAllRates.setOnAction(e -> openSettingsDialog(SettingsDialog.TAB_CURRENCY));
 
-        fxGrid.add(createRateRow(lblUsdKey, lblSidebarUsd));
-        fxGrid.add(createRateRow(lblEurKey, lblSidebarEur));
-        fxGrid.add(createRateRow(lblGbpKey, lblSidebarGbp));
+            fxCard.getChildren().addAll(
+                    fxTop,
+                    createRateRow("$ USD", lblSidebarUsd),
+                    createRateRow("€ EUR", lblSidebarEur),
+                    createRateRow("£ GBP", lblSidebarGbp),
+                    btnAllRates
+            );
 
-        fxCard.add(fxTop, BorderLayout.NORTH);
-        fxCard.add(fxGrid, BorderLayout.CENTER);
+            btnBudgetBadge.getStyleClass().add("btn-secondary");
+            btnBudgetBadge.setMaxWidth(Double.MAX_VALUE);
+            btnBudgetBadge.setOnAction(e -> onUpdateBudgetLimitClicked());
 
-        bGbc.gridy = 0;
-        bGbc.insets = new Insets(0, 0, 8, 0);
-        bottomBox.add(fxCard, bGbc);
+            sidebar.getChildren().addAll(fxCard, btnBudgetBadge);
+        }
 
-        // Bütçe Limiti Butonu
-        btnBudgetBadge.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,10,6,10");
-        btnBudgetBadge.addActionListener(e -> onUpdateBudgetLimitClicked());
-        bGbc.gridy = 1;
-        bGbc.insets = new Insets(0, 0, 6, 0);
-        bottomBox.add(btnBudgetBadge, bGbc);
+        // Alt Profil & Hesap Değiştirme / Kaldırma Kartı
+        HBox profileCard = new HBox(8);
+        profileCard.getStyleClass().add("elevated-card");
+        profileCard.setAlignment(Pos.CENTER_LEFT);
 
-        // Yedekleme & İçe/Dışa Aktarma Menüsü
-        JButton btnBackupMenu = new JButton(I18n.trEn("Yedekle / İçe Aktar ▾", "Backup / Export ▾"));
-        btnBackupMenu.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,10,6,10");
+        String initials = activeAccount.getDisplayName() != null && !activeAccount.getDisplayName().isBlank()
+                ? activeAccount.getDisplayName().trim().substring(0, 1).toUpperCase()
+                : "U";
+        StackPane avatar = FxIcons.createAvatarBadge(initials, 34,
+                activeAccount.isCompanyAccount() ? ThemePalette.fxPurple() : ThemePalette.fxPrimary());
 
-        JPopupMenu backupPopup = new JPopupMenu();
-        JMenuItem itemExportCsv = new JMenuItem(I18n.trEn("CSV Raporu Olarak Dışa Aktar (.csv)", "Export as CSV Report (.csv)"));
-        itemExportCsv.addActionListener(e -> onExportClicked(true));
-        JMenuItem itemExportJson = new JMenuItem(I18n.trEn("JSON Raporu Olarak Dışa Aktar (.json)", "Export as JSON Report (.json)"));
-        itemExportJson.addActionListener(e -> onExportClicked(false));
-        JMenuItem itemImportCsv = new JMenuItem(I18n.trEn("CSV Yedeğinden Geri Yükle (.csv)", "Restore from CSV Backup (.csv)"));
-        itemImportCsv.addActionListener(e -> onImportClicked(true));
-        JMenuItem itemImportJson = new JMenuItem(I18n.trEn("JSON Yedeğinden Geri Yükle (.json)", "Restore from JSON Backup (.json)"));
-        itemImportJson.addActionListener(e -> onImportClicked(false));
+        VBox profInfo = new VBox(1);
+        HBox.setHgrow(profInfo, Priority.ALWAYS);
+        Label lblProfName = new Label(activeAccount.getWorkspaceName());
+        lblProfName.setStyle("-fx-font-weight: 700; -fx-font-size: 12px;");
+        Label lblProfEmail = new Label(activeAccount.getEmail());
+        lblProfEmail.getStyleClass().add("card-metric-sub");
+        lblProfEmail.setStyle("-fx-font-size: 10.5px;");
+        profInfo.getChildren().addAll(lblProfName, lblProfEmail);
 
-        backupPopup.add(itemExportCsv);
-        backupPopup.add(itemExportJson);
-        backupPopup.addSeparator();
-        backupPopup.add(itemImportCsv);
-        backupPopup.add(itemImportJson);
-        btnBackupMenu.addActionListener(e -> backupPopup.show(btnBackupMenu, 0, -backupPopup.getPreferredSize().height));
+        Button btnSwitch = new Button("", FxIcons.svg(FxIcons.Logout, 14, ThemePalette.fxTextSecondary()));
+        btnSwitch.getStyleClass().add("btn-ghost");
+        btnSwitch.setStyle("-fx-padding: 5 7 5 7;");
+        btnSwitch.setTooltip(new Tooltip(I18n.t("btn.switch.workspace", "Hesap Değiştir")));
+        btnSwitch.setOnAction(e -> switchOrLogoutWorkspace());
 
-        bGbc.gridy = 2;
-        bGbc.insets = new Insets(0, 0, 6, 0);
-        bottomBox.add(btnBackupMenu, bGbc);
-
-        // Çalışma Alanı / Hesap Değiştir Butonu
-        JButton btnSwitchAccount = new JButton(I18n.t("btn.switch.workspace", "Hesap / Çalışma Alanı Değiştir"));
-        btnSwitchAccount.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,10,6,10");
-        btnSwitchAccount.addActionListener(e -> switchOrLogoutWorkspace());
-        bGbc.gridy = 3;
-        bGbc.insets = new Insets(0, 0, 0, 0);
-        bottomBox.add(btnSwitchAccount, bGbc);
-
-        sidebar.add(topBox, BorderLayout.NORTH);
-        sidebar.add(bottomBox, BorderLayout.SOUTH);
-
-        themeUpdaters.add(() -> {
-            sidebar.putClientProperty(FlatClientProperties.STYLE,
-                    "background: " + ThemePalette.toHex(ThemePalette.bgSidebar()));
-            sidebar.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, 0, 1, ThemePalette.borderColor()),
-                    new EmptyBorder(18, 16, 16, 16)
-            ));
-            lblBrand.setForeground(ThemePalette.textPrimary());
-            lblTag.setForeground(activeAccount.isCompanyAccount() ? ThemePalette.purple() : ThemePalette.primary());
-            lblMenuSection.setForeground(ThemePalette.textMuted());
-            ThemePalette.styleTintedButton(btnScanInvoices, 12, ThemePalette.info(), "8,12,8,12");
-            ThemePalette.styleElevatedCard(fxCard, 14, 10, 12, 10, 12);
-            lblFxTitle.setForeground(ThemePalette.textPrimary());
-            lblUsdKey.setForeground(ThemePalette.textMuted());
-            lblEurKey.setForeground(ThemePalette.textMuted());
-            lblGbpKey.setForeground(ThemePalette.textMuted());
-            lblSidebarUsd.setForeground(ThemePalette.textPrimary());
-            lblSidebarEur.setForeground(ThemePalette.textPrimary());
-            lblSidebarGbp.setForeground(ThemePalette.textPrimary());
-        });
+        profileCard.getChildren().addAll(avatar, profInfo, btnSwitch);
+        sidebar.getChildren().add(profileCard);
 
         return sidebar;
     }
 
-    private JPanel createRateRow(JLabel keyLabel, JLabel valLabel) {
-        JPanel row = new JPanel(new BorderLayout());
-        row.setOpaque(false);
-        keyLabel.setFont(keyLabel.getFont().deriveFont(Font.PLAIN, 11.5f));
-        valLabel.setFont(valLabel.getFont().deriveFont(Font.BOLD, 11.5f));
-        valLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-        row.add(keyLabel, BorderLayout.WEST);
-        row.add(valLabel, BorderLayout.EAST);
+    private HBox createRateRow(String keyText, Label valLabel) {
+        HBox row = new HBox();
+        row.setAlignment(Pos.CENTER_LEFT);
+        Label k = new Label(keyText);
+        k.getStyleClass().add("card-metric-sub");
+        Region sp = new Region();
+        HBox.setHgrow(sp, Priority.ALWAYS);
+        valLabel.setStyle("-fx-font-weight: 700; -fx-font-size: 11.5px;");
+        row.getChildren().addAll(k, sp, valLabel);
         return row;
     }
 
-    private void styleSidebarNavButton(JButton btn, String targetView) {
-        btn.setHorizontalAlignment(SwingConstants.LEFT);
-        btn.setFont(btn.getFont().deriveFont(Font.PLAIN, 12.5f));
-        btn.putClientProperty("targetView", targetView);
-        for (var al : btn.getActionListeners()) {
-            btn.removeActionListener(al);
-        }
-        btn.addActionListener(e -> switchNavigation(targetView));
+    private void configureNavButton(Button btn, String text, String svgPath, String targetView) {
+        btn.setText(text);
+        btn.setGraphic(FxIcons.svg(svgPath, 16, ThemePalette.fxTextSecondary()));
+        btn.setGraphicTextGap(10);
+        btn.setMaxWidth(Double.MAX_VALUE);
+        btn.setAlignment(Pos.CENTER_LEFT);
+        btn.getStyleClass().add("nav-button");
+        btn.setUserData(targetView);
+        btn.getProperties().put("svgPath", svgPath);
+        FxAnimations.attachSidebarNavHover(btn);
+        btn.setOnAction(e -> switchNavigation(targetView));
         navButtons.add(btn);
     }
 
     private void switchNavigation(String viewName) {
         this.currentView = viewName;
-        contentCardLayout.show(contentCardContainer, viewName);
 
-        String activeStyle = "arc: 10; buttonType: default; font: bold; margin: 8,12,8,12";
-        String idleStyle = String.format("arc: 10; background: null; borderWidth: 0; margin: 8,12,8,12; foreground: %s",
-                ThemePalette.toHex(ThemePalette.textSecondary()));
-
-        for (JButton btn : navButtons) {
-            Object target = btn.getClientProperty("targetView");
-            btn.putClientProperty(FlatClientProperties.STYLE,
-                    viewName.equals(target) ? activeStyle : idleStyle);
-        }
-        btnNavSettings.putClientProperty(FlatClientProperties.STYLE, idleStyle);
-
-        switch (viewName) {
-            case VIEW_PERSONAL_OVERVIEW -> {
-                lblPageTitle.setText(I18n.trEn("Genel Bakış", "Personal Overview"));
-                lblPageSubtitle.setText(I18n.trEn(
-                        "Aktif aboneliklerinizin aylık/yıllık maliyet özeti, yaklaşan ödemeleriniz ve iptal hatırlatıcılarınız.",
-                        "Your active subscription summary, upcoming billing dates, and cancellation reminders."));
-                personalOverviewPanel.updateOverview(budgetService.getAllRecords(), budgetService);
-            }
-            case VIEW_SUBSCRIPTIONS -> {
-                if (activeAccount.isPersonalAccount()) {
-                    lblPageTitle.setText(I18n.trEn("Aboneliklerim", "My Subscriptions"));
-                    lblPageSubtitle.setText(I18n.trEn(
-                            "Tüm kişisel aboneliklerinizi görüntüleyin, düzenleyin veya iptal hatırlatıcısı planlayın.",
-                            "View, edit, or schedule cancellation reminders for all your personal subscriptions."));
-                } else {
-                    lblPageTitle.setText(I18n.trEn("Şirket Genel Bakış & Abonelikler", "Company Overview & Subscriptions"));
-                    lblPageSubtitle.setText(I18n.trEn(
-                            "Kurumsal yazılım aboneliklerinizi, lisans koltuklarını, departmanları ve sözleşme yenilemelerini yönetin.",
-                            "Manage corporate software subscriptions, license seats, departments, and contract renewals."));
+        for (Button btn : navButtons) {
+            boolean active = viewName.equals(btn.getUserData());
+            Object svg = btn.getProperties().get("svgPath");
+            if (active) {
+                if (!btn.getStyleClass().contains("nav-button-active")) {
+                    btn.getStyleClass().add("nav-button-active");
+                }
+                btn.setTranslateX(0.0);
+                if (svg instanceof String path) {
+                    btn.setGraphic(FxIcons.svg(path, 16, Color.WHITE));
+                }
+            } else {
+                btn.getStyleClass().remove("nav-button-active");
+                if (svg instanceof String path) {
+                    btn.setGraphic(FxIcons.svg(path, 16, ThemePalette.fxTextSecondary()));
                 }
             }
+        }
+
+        Node targetNode = switch (viewName) {
             case VIEW_COMPANY_LICENSES -> {
                 lblPageTitle.setText(I18n.trEn("Lisanslar ve Departman Kullanımları", "Licenses & Department Usage"));
                 lblPageSubtitle.setText(I18n.trEn(
-                        "Şirket aboneliklerindeki toplam/kullanılan koltuk kapasitesi ve departman bazlı bütçe dağılımı.",
+                        "Şirket aboneliklerindeki toplam/kullanılan koltuk kapasitesi ve departman bazlı maliyet dağılımı.",
                         "Total vs. used license seat capacity and department-level cost breakdown."));
                 companyLicensePanel.refreshContent();
+                yield companyLicensePanel;
             }
             case VIEW_ANALYTICS -> {
                 lblPageTitle.setText(I18n.trEn("Maliyetler, Kur Riski ve Kurumsal Raporlar", "Costs, FX Risk & Corporate Reports"));
@@ -523,6 +424,7 @@ public class MainFrame extends JFrame implements BudgetObserver {
                         "Kategori dağılımı, en yüksek giderler, döviz maruziyeti ve hesap bazlı maliyet kırılımı.",
                         "Category breakdown, top expenses, foreign currency exposure, and account cost distribution."));
                 analyticsChartPanel.refreshCharts();
+                yield analyticsChartPanel;
             }
             case VIEW_ADVISOR -> {
                 lblPageTitle.setText(activeAccount.isPersonalAccount()
@@ -532,303 +434,449 @@ public class MainFrame extends JFrame implements BudgetObserver {
                         "Planlanmış iptalleriniz, önümüzdeki 30 günün ödeme takvimi ve yıllık plana geçiş fırsatları.",
                         "Your scheduled cancellations, 30-day billing calendar, and annual billing savings opportunities."));
                 advisorAndCalendarPanel.refreshContent();
+                yield advisorAndCalendarPanel;
             }
-        }
+            default -> {
+                if (activeAccount.isPersonalAccount()) {
+                    lblPageTitle.setText(I18n.trEn("Aboneliklerim", "My Subscriptions"));
+                    lblPageSubtitle.setText(I18n.trEn(
+                            "Aylık ve yıllık abonelik harcamalarınızı, yaklaşan tahsilatlarınızı ve iptal hatırlatıcılarınızı tek ekranda takip edin.",
+                            "Track your monthly and annual subscription spending, upcoming bills, and cancellation reminders in one place."));
+                } else {
+                    lblPageTitle.setText(I18n.trEn("Şirket Genel Bakış & Abonelikler", "Company Overview & Subscriptions"));
+                    lblPageSubtitle.setText(I18n.trEn(
+                            "Kurumsal yazılım aboneliklerinizi, lisans koltuklarını, departmanları ve sözleşme yenilemelerini yönetin.",
+                            "Manage corporate software subscriptions, license seats, departments, and contract renewals."));
+                }
+                yield subscriptionsPageNode;
+            }
+        };
+
+        contentCardContainer.getChildren().setAll(targetNode);
+        FxAnimations.playPageTransition(targetNode);
     }
 
-    /**
-     * Üst Başlık Çubuğu: Sağ üst köşede yazısız tek bir Ay İkonu () ve Ayarlar kısayolu yer alır (Madde 7.5 & 8.1).
-     */
-    private JPanel createPageHeader() {
-        JPanel header = new JPanel(new BorderLayout(12, 0));
-        header.setOpaque(false);
+    private HBox createPageHeader() {
+        HBox header = new HBox(12);
+        header.setAlignment(Pos.CENTER_LEFT);
 
-        JPanel titleBox = new JPanel(new GridLayout(2, 1, 0, 2));
-        titleBox.setOpaque(false);
-        lblPageTitle.setFont(lblPageTitle.getFont().deriveFont(Font.BOLD, 20f));
-        lblPageSubtitle.setFont(lblPageSubtitle.getFont().deriveFont(Font.PLAIN, 12f));
-        titleBox.add(lblPageTitle);
-        titleBox.add(lblPageSubtitle);
+        VBox titleBox = new VBox(3);
+        lblPageTitle.getStyleClass().add("page-title");
+        lblPageSubtitle.getStyleClass().add("page-subtitle");
+        titleBox.getChildren().addAll(lblPageTitle, lblPageSubtitle);
 
-        JPanel rightBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
-        rightBox.setOpaque(false);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        btnUpcomingAlertBadge.setFont(btnUpcomingAlertBadge.getFont().deriveFont(Font.BOLD, 11.5f));
-        btnUpcomingAlertBadge.setToolTipText(I18n.trEn(
-                "Yaklaşan ödemeleri ve iptal hatırlatıcılarını görüntülemek için tıklayın",
-                "Click to view upcoming payments and cancellation reminders"));
-        btnUpcomingAlertBadge.addActionListener(e -> switchNavigation(VIEW_ADVISOR));
+        btnUpcomingAlertBadge.getStyleClass().add("badge-warning");
+        btnUpcomingAlertBadge.setStyle("-fx-cursor: hand;");
+        btnUpcomingAlertBadge.setOnAction(e -> switchNavigation(VIEW_ADVISOR));
 
-        rightBox.add(btnUpcomingAlertBadge);
-
-        header.add(titleBox, BorderLayout.WEST);
-        header.add(rightBox, BorderLayout.EAST);
-
-        themeUpdaters.add(() -> {
-            lblPageTitle.setForeground(ThemePalette.textPrimary());
-            lblPageSubtitle.setForeground(ThemePalette.textMuted());
-        });
-
+        header.getChildren().addAll(titleBox, spacer, btnUpcomingAlertBadge);
         return header;
     }
 
-    /**
-     * Abonelik Listesi ve Yönetim Ekranı (Şirket modunda üstte KPI şeridiyle birlikte,
-     * Kişisel modda sadeleştirilmiş liste olarak gösterilir).
-     */
-    private JPanel createSubscriptionsManagementPage() {
-        JPanel page = new JPanel(new BorderLayout(0, 6));
-        page.setOpaque(false);
+    private VBox createSubscriptionsManagementPage() {
+        VBox page = new VBox(14);
+        page.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        if (activeAccount.isCompanyAccount()) {
-            page.add(summaryPanel, BorderLayout.NORTH);
-        }
+        // Üst Harcama Özet Kartları (Bireysel modda 3 sade harcama kartı, Şirket modunda 4 KPI kartı)
+        page.getChildren().add(summaryPanel);
 
-        JPanel tableCard = new JPanel(new BorderLayout(0, 12));
+        // Ana Liste / Tablo Kartı
+        VBox tableCard = new VBox(12);
+        tableCard.getStyleClass().add("surface-card");
+        VBox.setVgrow(tableCard, Priority.ALWAYS);
 
-        // Araç & Filtre Çubuğu
-        JPanel toolbar = new JPanel(new BorderLayout(10, 0));
-        toolbar.setOpaque(false);
-        toolbar.setBorder(new EmptyBorder(0, 0, 4, 0));
+        // Araç & Filtre Çubuğu — hiçbir buton veya açılır liste üç nokta (...) ile kesilmez
+        HBox toolbar = new HBox(10);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
 
-        JPanel filterBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        filterBox.setOpaque(false);
+        txtSearch.setPromptText(I18n.t("search.placeholder", "Abonelik adı, e-posta veya sağlayıcı ara..."));
+        txtSearch.setPrefWidth(260);
+        txtSearch.setMinWidth(180);
+        txtSearch.textProperty().addListener((obs, oldV, newV) -> refreshTableData());
 
-        txtSearch.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
-        txtSearch.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 4,8,4,8");
-        txtSearch.getDocument().addDocumentListener(new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) { refreshTableData(); }
-            @Override
-            public void removeUpdate(DocumentEvent e) { refreshTableData(); }
-            @Override
-            public void changedUpdate(DocumentEvent e) { refreshTableData(); }
-        });
-
-        cmbCategoryFilter.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
-        cmbCategoryFilter.addItem(I18n.t("filter.all.categories", "Tüm Kategoriler"));
+        cmbCategoryFilter.getItems().add(I18n.t("filter.all.categories", "Tüm Kategoriler"));
         for (Category cat : Category.values()) {
-            cmbCategoryFilter.addItem(cat);
+            cmbCategoryFilter.getItems().add(cat);
         }
-        cmbCategoryFilter.addActionListener(e -> refreshTableData());
+        cmbCategoryFilter.getSelectionModel().selectFirst();
+        cmbCategoryFilter.setMinWidth(Region.USE_PREF_SIZE);
+        cmbCategoryFilter.setOnAction(e -> refreshTableData());
 
-        cmbStatusFilter.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
-        cmbStatusFilter.addActionListener(e -> refreshTableData());
+        cmbStatusFilter.getItems().addAll(
+                I18n.t("filter.all.statuses", "Tümü"),
+                I18n.t("status.active", "Aktif"),
+                I18n.t("status.paused", "Pasif"),
+                I18n.t("status.cancel.planned", "İptal Planlandı"),
+                I18n.t("status.onetime", "Tek Seferlik")
+        );
+        cmbStatusFilter.getSelectionModel().selectFirst();
+        cmbStatusFilter.setMinWidth(Region.USE_PREF_SIZE);
+        cmbStatusFilter.setOnAction(e -> refreshTableData());
 
-        filterBox.add(txtSearch);
-        filterBox.add(cmbCategoryFilter);
-        filterBox.add(cmbStatusFilter);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        // Sağ: Bağlamsal Satır İşlemleri (İptal Planla / Hatırlatıcı + Düzenle + Duraklat + Yıllığa Geçir + Sil)
-        JPanel actionBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        actionBox.setOpaque(false);
+        Button btnAddInline = new Button(
+                I18n.t("btn.add.personal", "Abonelik Ekle"),
+                FxIcons.svg(FxIcons.Plus, 14, Color.WHITE)
+        );
+        btnAddInline.getStyleClass().add("btn-primary");
+        btnAddInline.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(btnAddInline);
+        btnAddInline.setOnAction(e -> onAddRecordClicked());
 
-        btnCancelPlan.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 5,10,5,10");
-        btnCancelPlan.setToolTipText(I18n.trEn(
-                "Seçili abonelik için iptal tarihi, yenileme öncesi hatırlatıcı ve resmi iptal bağlantısı açar",
-                "Schedule a target cancellation date, renewal reminder, and open official provider link"));
-        btnCancelPlan.addActionListener(e -> onPlanCancellationClicked());
+        btnEdit.setText(I18n.t("btn.edit", "Düzenle"));
+        btnEdit.setGraphic(FxIcons.edit(14, ThemePalette.fxTextPrimary()));
+        btnEdit.getStyleClass().add("btn-secondary");
+        btnEdit.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(btnEdit);
+        btnEdit.setOnAction(e -> onEditSelectedRecordClicked());
 
-        btnEdit.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 5,10,5,10");
-        btnEdit.addActionListener(e -> onEditSelectedRecordClicked());
+        btnCancelPlan.setText(I18n.t("btn.cancel.plan", "İptal Planla / Hatırlatıcı"));
+        btnCancelPlan.getStyleClass().add("btn-warning");
+        btnCancelPlan.setMinWidth(Region.USE_PREF_SIZE);
+        btnCancelPlan.setOnAction(e -> onPlanCancellationClicked());
 
-        btnToggleActive.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 5,10,5,10");
-        btnToggleActive.addActionListener(e -> onToggleActiveClicked());
+        btnToggleActive.setText(I18n.t("btn.toggle", "Duraklat / Aktif"));
+        btnToggleActive.getStyleClass().add("btn-secondary");
+        btnToggleActive.setMinWidth(Region.USE_PREF_SIZE);
+        btnToggleActive.setOnAction(e -> onToggleActiveClicked());
 
-        btnQuickAnnual.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 5,10,5,10");
-        btnQuickAnnual.setToolTipText(I18n.trEn(
-                "Seçili aylık aboneliği %17 indirimli yıllık plana dönüştürür",
-                "Convert selected monthly subscription to a 17% discounted annual plan"));
-        btnQuickAnnual.addActionListener(e -> onQuickConvertAnnualClicked());
+        btnQuickAnnual.setText(I18n.t("btn.annual", "Yıllığa Geçir (%17)"));
+        btnQuickAnnual.getStyleClass().add("btn-secondary");
+        btnQuickAnnual.setMinWidth(Region.USE_PREF_SIZE);
+        btnQuickAnnual.setOnAction(e -> onQuickConvertAnnualClicked());
 
-        btnDelete.putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 5,10,5,10");
-        btnDelete.addActionListener(e -> onDeleteSelectedRecordClicked());
+        btnDelete.setText(I18n.t("btn.delete", "Sil"));
+        btnDelete.setGraphic(FxIcons.svg(FxIcons.Trash, 14, Color.WHITE));
+        btnDelete.getStyleClass().add("btn-danger");
+        btnDelete.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(btnDelete);
+        btnDelete.setOnAction(e -> onDeleteSelectedRecordClicked());
 
-        JButton btnAddInline = new JButton(activeAccount.isCompanyAccount()
-                ? I18n.trEn("+ Abonelik Ekle", "+ Add Subscription")
-                : I18n.trEn("+ Abonelik Ekle", "+ Add Subscription"));
-        btnAddInline.putClientProperty(FlatClientProperties.STYLE, "arc: 10; buttonType: default; margin: 5,12,5,12");
-        btnAddInline.addActionListener(e -> onAddRecordClicked());
-        actionBox.add(btnAddInline);
-        actionBox.add(btnCancelPlan);
-        actionBox.add(btnEdit);
-        actionBox.add(btnToggleActive);
+        // İkincil kayıt aksiyonlarını tek bir şık Dropdown (MenuButton) altında grupla
+        miCancelPlan.setText(I18n.t("btn.cancel.plan", "İptal Planla / Hatırlatıcı"));
+        miCancelPlan.setGraphic(FxIcons.svg(FxIcons.Bell, 14, ThemePalette.fxWarning()));
+        miCancelPlan.setOnAction(e -> onPlanCancellationClicked());
+
+        miToggleActive.setText(I18n.t("btn.toggle", "Duraklat / Aktif"));
+        miToggleActive.setGraphic(FxIcons.svg(FxIcons.Refresh, 14, ThemePalette.fxInfo()));
+        miToggleActive.setOnAction(e -> onToggleActiveClicked());
+
+        miQuickAnnual.setText(I18n.t("btn.annual", "Yıllığa Geçir (%17)"));
+        miQuickAnnual.setGraphic(FxIcons.svg(FxIcons.Sparkles, 14, ThemePalette.fxPrimary()));
+        miQuickAnnual.setOnAction(e -> onQuickConvertAnnualClicked());
+
+        miDeleteRecord.setText(I18n.t("btn.delete", "Sil"));
+        miDeleteRecord.setGraphic(FxIcons.svg(FxIcons.Trash, 14, ThemePalette.fxDanger()));
+        miDeleteRecord.setOnAction(e -> onDeleteSelectedRecordClicked());
+
+        menuRecordActions.setText(I18n.t("btn.actions.menu", "Diğer İşlemler"));
+        menuRecordActions.setGraphic(FxIcons.svg(FxIcons.Settings, 14, ThemePalette.fxTextPrimary()));
+        menuRecordActions.getStyleClass().add("btn-secondary");
+        menuRecordActions.setMinWidth(Region.USE_PREF_SIZE);
+        menuRecordActions.getItems().clear();
+        menuRecordActions.getItems().addAll(miCancelPlan, miToggleActive);
         if (activeAccount.isCompanyAccount()) {
-            actionBox.add(btnQuickAnnual);
+            menuRecordActions.getItems().add(miQuickAnnual);
         }
-        actionBox.add(btnDelete);
+        menuRecordActions.getItems().addAll(new SeparatorMenuItem(), miDeleteRecord);
 
-        toolbar.add(filterBox, BorderLayout.WEST);
-        toolbar.add(actionBox, BorderLayout.EAST);
+        HBox actionBox = new HBox(8, btnAddInline, btnEdit, menuRecordActions, btnDelete);
+        actionBox.setAlignment(Pos.CENTER_RIGHT);
 
-        configureTableAppearance();
-        JScrollPane scrollPane = new JScrollPane(recordTable);
-        scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        toolbar.getChildren().addAll(txtSearch, cmbCategoryFilter, cmbStatusFilter, spacer, actionBox);
+        tableCard.getChildren().add(toolbar);
 
-        tableCard.add(toolbar, BorderLayout.NORTH);
-        tableCard.add(scrollPane, BorderLayout.CENTER);
+        if (activeAccount.isPersonalAccount()) {
+            // Bireysel Mod: Modern Fintech Satır Kartları + Kategori Harcama Dağılımı
+            ScrollPane cardsScroll = new ScrollPane(personalCardsContainer);
+            cardsScroll.setFitToWidth(true);
+            VBox.setVgrow(cardsScroll, Priority.ALWAYS);
+            tableCard.getChildren().add(cardsScroll);
 
-        themeUpdaters.add(() -> {
-            ThemePalette.styleCard(tableCard, 16, 16, 18, 14, 18);
-            ThemePalette.styleTintedButton(btnCancelPlan, 10, ThemePalette.warning(), "5,10,5,10");
-            scrollPane.getViewport().setBackground(ThemePalette.bgCard());
-            recordTable.setBackground(ThemePalette.bgCard());
-            recordTable.setForeground(ThemePalette.textPrimary());
-            recordTable.setGridColor(ThemePalette.borderColor());
-            recordTable.setSelectionBackground(ThemePalette.selectionBg());
-            recordTable.setSelectionForeground(ThemePalette.selectionFg());
-            recordTable.getTableHeader().setBackground(ThemePalette.bgElevated());
-            recordTable.getTableHeader().setForeground(ThemePalette.textSecondary());
-        });
+            page.getChildren().addAll(tableCard, personalCategoryStrip);
+        } else {
+            // Şirket Modu: Kurumsal Tablo
+            configureCompanyTable();
+            VBox.setVgrow(companyTable, Priority.ALWAYS);
+            tableCard.getChildren().add(companyTable);
+            page.getChildren().add(tableCard);
+        }
 
-        page.add(tableCard, BorderLayout.CENTER);
+        updateContextButtonsState();
         return page;
     }
 
-    private void configureTableAppearance() {
-        recordTable.setRowHeight(40);
-        recordTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        recordTable.setAutoCreateRowSorter(true);
-        recordTable.setShowVerticalLines(false);
-        recordTable.setIntercellSpacing(new Dimension(0, 1));
-        recordTable.setFillsViewportHeight(true);
-        recordTable.getTableHeader().setFont(recordTable.getTableHeader().getFont().deriveFont(Font.BOLD, 12f));
-        recordTable.getTableHeader().setPreferredSize(new Dimension(0, 38));
-        recordTable.setRowSorter(new TableRowSorter<>(tableModel));
+    private void configureCompanyTable() {
+        companyTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
-        recordTable.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
-                updateContextButtonsState();
+        TableColumn<FinancialRecord, String> colTitle = new TableColumn<>(I18n.trEn("Servis / Yazılım", "Service / Software"));
+        colTitle.setMinWidth(160);
+        colTitle.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getTitle()));
+
+        TableColumn<FinancialRecord, String> colDept = new TableColumn<>(I18n.trEn("Departman / E-Posta", "Department / Email"));
+        colDept.setMinWidth(185);
+        colDept.setCellValueFactory(c -> {
+            FinancialRecord r = c.getValue();
+            if (r instanceof Subscription s) {
+                return new SimpleStringProperty(s.getDepartment() + " • " + s.getAssociatedEmail());
             }
+            return new SimpleStringProperty("—");
         });
 
-        recordTable.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && recordTable.getSelectedRow() != -1) {
+        TableColumn<FinancialRecord, String> colCat = new TableColumn<>(I18n.trEn("Kategori", "Category"));
+        colCat.setMinWidth(135);
+        colCat.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getCategory().getDisplayName()));
+
+        TableColumn<FinancialRecord, String> colOrig = new TableColumn<>(I18n.trEn("Sözleşme Tutarı", "Contract Amount"));
+        colOrig.setMinWidth(115);
+        colOrig.setCellValueFactory(c -> new SimpleStringProperty(
+                String.format("%.2f %s", c.getValue().getBaseAmount(), c.getValue().getCurrency().getSymbol())
+        ));
+
+        TableColumn<FinancialRecord, String> colTry = new TableColumn<>(I18n.trEn("Aylık Maliyet (TL)", "Monthly Cost (TRY)"));
+        colTry.setMinWidth(125);
+        colTry.setCellValueFactory(c -> new SimpleStringProperty(
+                String.format("%.2f ₺ / ay", c.getValue().calculateMonthlyCostInTRY(rateProvider))
+        ));
+
+        TableColumn<FinancialRecord, String> colNext = new TableColumn<>(I18n.trEn("Sonraki Tahsilat", "Next Billing"));
+        colNext.setMinWidth(125);
+        colNext.setCellValueFactory(c -> {
+            if (c.getValue() instanceof Subscription s && s.isActive()) {
+                long days = s.getDaysUntilNextBilling(LocalDate.now());
+                LocalDate next = s.getNextBillingDate(LocalDate.now());
+                return new SimpleStringProperty(next + " (" + days + "g)");
+            }
+            return new SimpleStringProperty("—");
+        });
+
+        TableColumn<FinancialRecord, String> colSeats = new TableColumn<>(I18n.trEn("Lisans Koltuğu", "License Seats"));
+        colSeats.setMinWidth(100);
+        colSeats.setCellValueFactory(c -> {
+            if (c.getValue() instanceof Subscription s) {
+                return new SimpleStringProperty(s.getLicenseUsedSeats() + " / " + s.getLicenseTotalSeats());
+            }
+            return new SimpleStringProperty("—");
+        });
+
+        TableColumn<FinancialRecord, String> colStatus = new TableColumn<>(I18n.trEn("Durum", "Status"));
+        colStatus.setMinWidth(95);
+        colStatus.setCellValueFactory(c -> {
+            if (c.getValue() instanceof Subscription s) {
+                if (!s.isActive()) return new SimpleStringProperty(I18n.t("status.paused", "Pasif"));
+                if (s.isCancellationPlanned()) return new SimpleStringProperty(I18n.t("status.cancel.planned", "İptal Planlandı"));
+                return new SimpleStringProperty(I18n.t("status.active", "Aktif"));
+            }
+            return new SimpleStringProperty(I18n.t("status.onetime", "Tek Seferlik"));
+        });
+
+        List<TableColumn<FinancialRecord, String>> allCols = List.of(
+                colTitle, colDept, colCat, colOrig, colTry, colNext, colSeats, colStatus
+        );
+        for (TableColumn<FinancialRecord, String> col : allCols) {
+            col.setStyle("-fx-alignment: CENTER; -fx-text-alignment: CENTER;");
+        }
+        companyTable.getColumns().setAll(allCols);
+
+        companyTable.getSelectionModel().selectedItemProperty().addListener((obs, oldV, newV) -> {
+            selectedRecord = newV;
+            updateContextButtonsState();
+        });
+
+        companyTable.setOnMouseClicked(e -> {
+            if (e.getClickCount() == 2 && companyTable.getSelectionModel().getSelectedItem() != null) {
+                onEditSelectedRecordClicked();
+            }
+        });
+    }
+
+    private void populatePersonalSubscriptionCards(List<FinancialRecord> records) {
+        personalCardsContainer.getChildren().clear();
+
+        if (records.isEmpty()) {
+            VBox emptyBox = new VBox(8);
+            emptyBox.getStyleClass().add("elevated-card");
+            emptyBox.setAlignment(Pos.CENTER);
+            emptyBox.setPadding(new Insets(28));
+            Label lblE = new Label(I18n.trEn(
+                    "Henüz abonelik bulunmuyor. '+ Abonelik Ekle' butonuyla ilk aboneliğinizi ekleyebilirsiniz.",
+                    "No subscriptions found. Click '+ Add Subscription' to add your first subscription."));
+            lblE.getStyleClass().add("page-subtitle");
+            emptyBox.getChildren().add(lblE);
+            personalCardsContainer.getChildren().add(emptyBox);
+            return;
+        }
+
+        for (FinancialRecord rec : records) {
+            HBox rowCard = new HBox(14);
+            rowCard.setUserData(rec.getId());
+            boolean isSelected = selectedRecord != null && selectedRecord.getId().equals(rec.getId());
+            rowCard.getStyleClass().add(isSelected ? "account-card-selected" : "account-card");
+            rowCard.setAlignment(Pos.CENTER);
+            rowCard.setPadding(new Insets(12, 16, 12, 16));
+
+            Color catColor = ThemePalette.toFxColor(ThemePalette.categoryColor(rec.getCategory()));
+            String initial = rec.getTitle() != null && !rec.getTitle().isBlank()
+                    ? rec.getTitle().trim().substring(0, 1).toUpperCase()
+                    : "S";
+            StackPane avatar = FxIcons.createAvatarBadge(initial, 40, catColor);
+
+            VBox titleInfo = new VBox(3);
+            titleInfo.setAlignment(Pos.CENTER);
+            HBox.setHgrow(titleInfo, Priority.ALWAYS);
+
+            HBox nameAndCat = new HBox(8);
+            nameAndCat.setAlignment(Pos.CENTER);
+            Label lblTitle = new Label(rec.getTitle());
+            lblTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: 800; -fx-alignment: CENTER; -fx-text-alignment: CENTER;");
+
+            Label lblCatPill = new Label(rec.getCategory().getDisplayName());
+            lblCatPill.getStyleClass().add("badge-primary");
+            lblCatPill.setStyle("-fx-font-size: 10.5px;");
+            nameAndCat.getChildren().addAll(lblTitle, lblCatPill);
+
+            String subMeta = rec.getRecordTypeLabel();
+            if (rec instanceof Subscription s && s.getAssociatedEmail() != null && !s.getAssociatedEmail().isBlank()) {
+                subMeta += "  •  " + s.getAssociatedEmail();
+            }
+            Label lblSubMeta = new Label(subMeta);
+            lblSubMeta.getStyleClass().add("card-metric-sub");
+            lblSubMeta.setStyle("-fx-alignment: CENTER; -fx-text-alignment: CENTER;");
+            titleInfo.getChildren().addAll(nameAndCat, lblSubMeta);
+
+            // Orta: Sonraki Ödeme & Durum Rozeti
+            HBox badgesBox = new HBox(8);
+            badgesBox.setAlignment(Pos.CENTER);
+            HBox.setHgrow(badgesBox, Priority.ALWAYS);
+
+            if (rec instanceof Subscription s) {
+                if (s.isActive()) {
+                    long days = s.getDaysUntilNextBilling(LocalDate.now());
+                    LocalDate nextDate = s.getNextBillingDate(LocalDate.now());
+                    String dayText = days == 0
+                            ? I18n.trEn("Bugün • ", "Today • ") + nextDate
+                            : days + I18n.trEn(" gün kaldı • ", " days left • ") + nextDate;
+                    Label nextBadge = new Label(dayText);
+                    nextBadge.getStyleClass().add(days <= 3 ? "badge-danger" : (days <= 7 ? "badge-warning" : "badge-info"));
+                    badgesBox.getChildren().add(nextBadge);
+                }
+
+                if (s.isCancellationPlanned()) {
+                    Label cancelBadge = new Label(I18n.trEn("İptal Planlandı: ", "Cancel Planned: ") + s.getPlannedCancellationDate());
+                    cancelBadge.getStyleClass().add("badge-warning");
+                    badgesBox.getChildren().add(cancelBadge);
+                } else {
+                    Label statusBadge = new Label(s.isActive()
+                            ? I18n.trEn("● Aktif", "● Active")
+                            : I18n.trEn("○ Duraklatıldı", "○ Paused"));
+                    statusBadge.getStyleClass().add(s.isActive() ? "badge-success" : "badge-info");
+                    badgesBox.getChildren().add(statusBadge);
+                }
+            }
+
+            // Sağ: Tutar Bilgisi
+            VBox priceBox = new VBox(2);
+            priceBox.setAlignment(Pos.CENTER);
+            priceBox.setMinWidth(130);
+            BigDecimal monthlyTry = rec.calculateMonthlyCostInTRY(rateProvider);
+            Label lblTry = new Label(String.format("%.2f ₺ / ay", monthlyTry));
+            lblTry.setStyle("-fx-font-size: 14px; -fx-font-weight: 800; -fx-alignment: CENTER; -fx-text-alignment: CENTER;");
+
+            Label lblOrig = new Label(String.format("%.2f %s", rec.getBaseAmount(), rec.getCurrency().getSymbol()));
+            lblOrig.getStyleClass().add("card-metric-sub");
+            lblOrig.setStyle("-fx-alignment: CENTER; -fx-text-alignment: CENTER;");
+            priceBox.getChildren().addAll(lblTry, lblOrig);
+
+            // Kart Üzeri Hızlı Aksiyon Butonları
+            HBox inlineActions = new HBox(6);
+            inlineActions.setAlignment(Pos.CENTER);
+
+            Button btnCardEdit = new Button("", FxIcons.edit(13, ThemePalette.fxTextSecondary()));
+            btnCardEdit.getStyleClass().add("btn-ghost");
+            btnCardEdit.setTooltip(new Tooltip(I18n.trEn("Düzenle", "Edit")));
+            btnCardEdit.setOnAction(ev -> {
+                ev.consume();
+                selectedRecord = rec;
+                updateContextButtonsState();
+                onEditSelectedRecordClicked();
+            });
+
+            Button btnCardRemind = new Button("", FxIcons.bell(13, ThemePalette.fxWarning()));
+            btnCardRemind.getStyleClass().add("btn-ghost");
+            btnCardRemind.setTooltip(new Tooltip(I18n.trEn("Hatırlatıcı / İptal Planla", "Plan Cancellation / Reminder")));
+            btnCardRemind.setVisible(rec instanceof Subscription);
+            btnCardRemind.setManaged(rec instanceof Subscription);
+            btnCardRemind.setOnAction(ev -> {
+                ev.consume();
+                selectedRecord = rec;
+                updateContextButtonsState();
+                onPlanCancellationClicked();
+            });
+
+            Button btnCardDelete = new Button("", FxIcons.trash(13, ThemePalette.fxDanger()));
+            btnCardDelete.getStyleClass().add("btn-ghost");
+            btnCardDelete.setTooltip(new Tooltip(I18n.trEn("Sil", "Delete")));
+            btnCardDelete.setOnAction(ev -> {
+                ev.consume();
+                selectedRecord = rec;
+                updateContextButtonsState();
+                onDeleteSelectedRecordClicked();
+            });
+
+            inlineActions.getChildren().addAll(btnCardEdit, btnCardRemind, btnCardDelete);
+
+            rowCard.setOnMouseClicked(e -> {
+                selectedRecord = rec;
+                updateContextButtonsState();
+                for (Node child : personalCardsContainer.getChildren()) {
+                    child.getStyleClass().removeAll("account-card-selected", "account-card");
+                    boolean match = rec.getId().equals(child.getUserData());
+                    child.getStyleClass().add(match ? "account-card-selected" : "account-card");
+                }
+                if (e.getClickCount() == 2) {
                     onEditSelectedRecordClicked();
                 }
-            }
-        });
+            });
 
-        hideTechnicalIdColumn();
-        configureColumnWidthsAndRenderers();
-    }
-
-    /**
-     * Teknik ID sütununu kullanıcıya göstermeden modelde tutar (Madde 7.3).
-     */
-    private void hideTechnicalIdColumn() {
-        if (recordTable.getColumnModel().getColumnCount() > 0) {
-            TableColumn idCol = recordTable.getColumnModel().getColumn(0);
-            idCol.setMinWidth(0);
-            idCol.setMaxWidth(0);
-            idCol.setPreferredWidth(0);
-            idCol.setResizable(false);
+            rowCard.getChildren().addAll(avatar, titleInfo, badgesBox, priceBox, inlineActions);
+            personalCardsContainer.getChildren().add(rowCard);
         }
-    }
-
-    private void configureColumnWidthsAndRenderers() {
-        if (recordTable.getColumnModel().getColumnCount() < 9) return;
-
-        recordTable.getColumnModel().getColumn(1).setPreferredWidth(195);
-        recordTable.getColumnModel().getColumn(2).setPreferredWidth(155);
-        recordTable.getColumnModel().getColumn(3).setPreferredWidth(145);
-        recordTable.getColumnModel().getColumn(4).setPreferredWidth(105);
-        recordTable.getColumnModel().getColumn(5).setPreferredWidth(115);
-        recordTable.getColumnModel().getColumn(6).setPreferredWidth(155);
-        recordTable.getColumnModel().getColumn(7).setPreferredWidth(175);
-        recordTable.getColumnModel().getColumn(8).setPreferredWidth(115);
-
-        DefaultTableCellRenderer secondaryCenterRenderer = new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-                JLabel l = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-                l.setHorizontalAlignment(SwingConstants.CENTER);
-                if (!isSelected) {
-                    l.setForeground(ThemePalette.textSecondary());
-                }
-                return l;
-            }
-        };
-        for (int col : new int[]{2, 4, 7}) {
-            recordTable.getColumnModel().getColumn(col).setCellRenderer(secondaryCenterRenderer);
-        }
-
-        DefaultTableCellRenderer boldTitleRenderer = new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-                JLabel l = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-                l.setFont(l.getFont().deriveFont(Font.BOLD, 12.5f));
-                l.setBorder(new EmptyBorder(0, 10, 0, 4));
-                if (!isSelected) {
-                    l.setForeground(ThemePalette.textPrimary());
-                }
-                return l;
-            }
-        };
-        recordTable.getColumnModel().getColumn(1).setCellRenderer(boldTitleRenderer);
-        recordTable.getColumnModel().getColumn(3).setCellRenderer(new CategoryPillRenderer());
-
-        DefaultTableCellRenderer boldCostRenderer = new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-                JLabel l = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-                l.setFont(l.getFont().deriveFont(Font.BOLD, 12f));
-                l.setHorizontalAlignment(SwingConstants.CENTER);
-                if (!isSelected) {
-                    l.setForeground(ThemePalette.textPrimary());
-                }
-                return l;
-            }
-        };
-        recordTable.getColumnModel().getColumn(5).setCellRenderer(boldCostRenderer);
-        recordTable.getColumnModel().getColumn(6).setCellRenderer(new NextPaymentBadgeRenderer());
-        recordTable.getColumnModel().getColumn(8).setCellRenderer(new StatusPillRenderer());
     }
 
     private void updateContextButtonsState() {
-        int selectedRow = recordTable.getSelectedRow();
-        boolean hasSelection = selectedRow != -1;
-        btnEdit.setEnabled(hasSelection);
-        btnToggleActive.setEnabled(hasSelection);
-        btnDelete.setEnabled(hasSelection);
+        boolean hasSelection = selectedRecord != null;
+        btnEdit.setDisable(!hasSelection);
+        btnToggleActive.setDisable(!hasSelection);
+        btnDelete.setDisable(!hasSelection);
+        menuRecordActions.setDisable(!hasSelection);
+        miToggleActive.setDisable(!hasSelection);
+        miDeleteRecord.setDisable(!hasSelection);
 
-        boolean isSubscription = false;
-        boolean isMonthlyActive = false;
-        if (hasSelection) {
-            int modelIdx = recordTable.convertRowIndexToModel(selectedRow);
-            FinancialRecord rec = tableModel.getRecordAt(modelIdx);
-            isSubscription = rec instanceof Subscription;
-            isMonthlyActive = (rec instanceof MonthlySubscription m) && m.isActive();
-        }
-        btnCancelPlan.setEnabled(isSubscription);
-        btnQuickAnnual.setEnabled(isMonthlyActive);
+        boolean isSubscription = selectedRecord instanceof Subscription;
+        boolean isMonthlyActive = (selectedRecord instanceof MonthlySubscription m) && m.isActive();
+        btnCancelPlan.setDisable(!isSubscription);
+        miCancelPlan.setDisable(!isSubscription);
+        btnQuickAnnual.setDisable(!isMonthlyActive);
+        miQuickAnnual.setDisable(!isMonthlyActive);
     }
 
-    private JPanel createStatusBar() {
-        JPanel statusPanel = new JPanel(new BorderLayout());
-        statusPanel.setOpaque(false);
-        statusPanel.setBorder(new EmptyBorder(4, 2, 0, 2));
+    private HBox createStatusBar() {
+        HBox statusPanel = new HBox();
+        statusPanel.setAlignment(Pos.CENTER_LEFT);
+        statusPanel.setPadding(new Insets(4, 2, 0, 2));
 
-        lblStatusBar.setFont(lblStatusBar.getFont().deriveFont(Font.PLAIN, 11.5f));
-        lblStatusBar.setText(I18n.trEn("Çalışma Alanı: ", "Workspace: ") + activeAccount.getWorkspaceName()
+        lblStatusBar.getStyleClass().add("card-metric-sub");
+        lblStatusBar.setText("SubLoom • " + I18n.trEn("Çalışma Alanı: ", "Workspace: ") + activeAccount.getWorkspaceName()
                 + " (" + activeAccount.getAccountType().getDisplayName() + ") • "
-                + (sqliteActive ? "SQLite" : "Memory")
-                + " • " + rateProvider.getProviderName());
+                + (sqliteActive ? "SQLite" : "Memory"));
 
-        statusPanel.add(lblStatusBar, BorderLayout.WEST);
-        themeUpdaters.add(() -> lblStatusBar.setForeground(ThemePalette.textMuted()));
+        statusPanel.getChildren().add(lblStatusBar);
         return statusPanel;
-    }
-
-    private void applyThemeStyles() {
-        for (Runnable r : themeUpdaters) {
-            r.run();
-        }
-        personalOverviewPanel.applyThemeStyles();
-        switchNavigation(currentView);
-        updateLiveBadges();
     }
 
     private void updateLiveBadges() {
@@ -836,92 +884,97 @@ public class MainFrame extends JFrame implements BudgetObserver {
         lblSidebarEur.setText(String.format("%.2f ₺", rateProvider.getRateToTRY(Currency.EUR)));
         lblSidebarGbp.setText(String.format("%.2f ₺", rateProvider.getRateToTRY(Currency.GBP)));
 
-        btnBudgetBadge.setText(String.format("%s: %.0f ₺",
-                I18n.trEn("Bütçe Limiti", "Budget Limit"), budgetService.getMonthlyBudgetLimitTRY()));
+        if (activeAccount.isCompanyAccount()) {
+            btnBudgetBadge.setText(String.format("%s: %.0f ₺",
+                    I18n.trEn("Kurumsal Bütçe Limiti", "Corporate Budget Limit"),
+                    budgetService.getMonthlyBudgetLimitTRY()));
+        }
 
         List<Subscription> upcoming7 = budgetService.getUpcomingSubscriptions(LocalDate.now(), 7);
         int plannedCount = budgetService.getPlannedCancellations().size();
         int count = upcoming7.size();
         String alertText = count > 0
-                ? "" + count + I18n.trEn(" Yaklaşan Ödeme", " Upcoming")
+                ? count + I18n.trEn(" Yaklaşan Ödeme", " Upcoming")
                 : I18n.trEn("Yaklaşan Ödeme Yok", "No Upcoming Bills");
         if (plannedCount > 0) {
             alertText += " • " + plannedCount + I18n.trEn(" İptal Planı", " Cancel Plan");
         }
         btnUpcomingAlertBadge.setText(alertText);
-        if (count > 0 || plannedCount > 0) {
-            ThemePalette.styleTintedButton(btnUpcomingAlertBadge, 999, ThemePalette.warning(), "6,14,6,14");
-        } else {
-            ThemePalette.styleTintedButton(btnUpcomingAlertBadge, 999, ThemePalette.textMuted(), "6,14,6,14");
-        }
     }
 
     private void refreshTableData() {
-        String query = txtSearch.getText();
-        Object selectedCat = cmbCategoryFilter.getSelectedItem();
+        String query = txtSearch.getText() == null ? "" : txtSearch.getText();
+        Object selectedCat = cmbCategoryFilter.getValue();
         Category categoryFilter = (selectedCat instanceof Category cat) ? cat : null;
-        String statusFilter = (String) cmbStatusFilter.getSelectedItem();
+        String statusFilter = cmbStatusFilter.getValue();
 
         List<FinancialRecord> filtered = budgetService.searchRecords(query, categoryFilter, statusFilter);
-        tableModel.setRecords(filtered);
-        hideTechnicalIdColumn();
+
+        if (selectedRecord != null) {
+            String selId = selectedRecord.getId();
+            selectedRecord = filtered.stream()
+                    .filter(r -> r.getId().equals(selId))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        if (activeAccount.isPersonalAccount()) {
+            populatePersonalSubscriptionCards(filtered);
+            personalCategoryStrip.updateOverview(budgetService.getAllRecords(), budgetService);
+        } else {
+            companyTable.setItems(FXCollections.observableArrayList(filtered));
+            companyLicensePanel.refreshContent();
+        }
+
+        summaryPanel.refreshSummaryCards();
         updateContextButtonsState();
         updateLiveBadges();
-        personalOverviewPanel.updateOverview(budgetService.getAllRecords(), budgetService);
-        companyLicensePanel.refreshContent();
     }
 
     private void onAddRecordClicked() {
-        RecordFormDialog dialog = new RecordFormDialog(this, null, activeAccount.getAccountType());
-        dialog.setVisible(true);
-        FinancialRecord newRecord = dialog.getResultRecord();
+        FinancialRecord newRecord = RecordFormDialog.showFx(stage, null, activeAccount.getAccountType());
         if (newRecord != null) {
             newRecord.setWorkspaceId(activeAccount.getId());
             budgetService.addRecord(newRecord);
             refreshTableData();
-            try {
-                budgetService.verifyBudgetCompliance();
-            } catch (BudgetExceededException ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(),
-                        I18n.trEn("Bütçe Uyarısı", "Budget Warning"), JOptionPane.WARNING_MESSAGE);
+            if (activeAccount.isCompanyAccount()) {
+                try {
+                    budgetService.verifyBudgetCompliance();
+                } catch (BudgetExceededException ex) {
+                    Alert warn = new Alert(Alert.AlertType.WARNING, ex.getMessage(), ButtonType.OK);
+                    warn.initOwner(stage);
+                    warn.setTitle(I18n.trEn("Kurumsal Bütçe Uyarısı", "Corporate Budget Warning"));
+                    warn.showAndWait();
+                }
             }
         }
     }
 
     private void onEditSelectedRecordClicked() {
-        int selectedRow = recordTable.getSelectedRow();
-        if (selectedRow == -1) return;
-
-        int modelIndex = recordTable.convertRowIndexToModel(selectedRow);
-        FinancialRecord selectedRecord = tableModel.getRecordAt(modelIndex);
         if (selectedRecord == null) return;
 
-        RecordFormDialog dialog = new RecordFormDialog(this, selectedRecord, activeAccount.getAccountType());
-        dialog.setVisible(true);
-        FinancialRecord updatedRecord = dialog.getResultRecord();
+        FinancialRecord updatedRecord = RecordFormDialog.showFx(stage, selectedRecord, activeAccount.getAccountType());
         if (updatedRecord != null) {
             updatedRecord.setWorkspaceId(activeAccount.getId());
             budgetService.updateRecord(updatedRecord);
+            selectedRecord = updatedRecord;
             refreshTableData();
-            try {
-                budgetService.verifyBudgetCompliance();
-            } catch (BudgetExceededException ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(),
-                        I18n.trEn("Bütçe Uyarısı", "Budget Warning"), JOptionPane.WARNING_MESSAGE);
+            if (activeAccount.isCompanyAccount()) {
+                try {
+                    budgetService.verifyBudgetCompliance();
+                } catch (BudgetExceededException ex) {
+                    Alert warn = new Alert(Alert.AlertType.WARNING, ex.getMessage(), ButtonType.OK);
+                    warn.initOwner(stage);
+                    warn.setTitle(I18n.trEn("Kurumsal Bütçe Uyarısı", "Corporate Budget Warning"));
+                    warn.showAndWait();
+                }
             }
         }
     }
 
     private void onPlanCancellationClicked() {
-        int selectedRow = recordTable.getSelectedRow();
-        if (selectedRow == -1) return;
-
-        int modelIndex = recordTable.convertRowIndexToModel(selectedRow);
-        FinancialRecord selectedRecord = tableModel.getRecordAt(modelIndex);
         if (selectedRecord instanceof Subscription sub) {
-            CancellationPlanDialog dialog = new CancellationPlanDialog(this, sub, budgetService);
-            dialog.setVisible(true);
-            if (dialog.isSaved()) {
+            if (CancellationPlanDialog.showFx(stage, sub, budgetService)) {
                 refreshTableData();
                 lblStatusBar.setText(I18n.trEn(
                         "İptal planı ve hatırlatıcı güncellendi: " + sub.getTitle(),
@@ -931,11 +984,6 @@ public class MainFrame extends JFrame implements BudgetObserver {
     }
 
     private void onToggleActiveClicked() {
-        int selectedRow = recordTable.getSelectedRow();
-        if (selectedRow == -1) return;
-
-        int modelIndex = recordTable.convertRowIndexToModel(selectedRow);
-        FinancialRecord selectedRecord = tableModel.getRecordAt(modelIndex);
         if (selectedRecord instanceof Subscription sub) {
             sub.setActive(!sub.isActive());
             budgetService.updateRecord(sub);
@@ -944,11 +992,6 @@ public class MainFrame extends JFrame implements BudgetObserver {
     }
 
     private void onQuickConvertAnnualClicked() {
-        int selectedRow = recordTable.getSelectedRow();
-        if (selectedRow == -1) return;
-
-        int modelIndex = recordTable.convertRowIndexToModel(selectedRow);
-        FinancialRecord selectedRecord = tableModel.getRecordAt(modelIndex);
         if (selectedRecord instanceof MonthlySubscription monthly) {
             budgetService.convertMonthlyToAnnualWithDiscount(monthly, new BigDecimal("17"));
             refreshTableData();
@@ -957,139 +1000,169 @@ public class MainFrame extends JFrame implements BudgetObserver {
     }
 
     private void onDeleteSelectedRecordClicked() {
-        int selectedRow = recordTable.getSelectedRow();
-        if (selectedRow == -1) return;
-
-        int modelIndex = recordTable.convertRowIndexToModel(selectedRow);
-        FinancialRecord selectedRecord = tableModel.getRecordAt(modelIndex);
         if (selectedRecord == null) return;
 
-        int confirm = JOptionPane.showConfirmDialog(this,
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
                 "'" + selectedRecord.getTitle() + "' " + I18n.trEn("kaydını silmek istiyor musunuz?", "record will be deleted. Continue?"),
-                I18n.trEn("Kaydı Sil", "Delete Record"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                ButtonType.YES, ButtonType.NO);
+        confirm.initOwner(stage);
+        confirm.setTitle(I18n.trEn("Kaydı Sil", "Delete Record"));
 
-        if (confirm == JOptionPane.YES_OPTION) {
+        Optional<ButtonType> res = confirm.showAndWait();
+        if (res.isPresent() && res.get() == ButtonType.YES) {
             budgetService.removeRecord(selectedRecord.getId());
+            selectedRecord = null;
             refreshTableData();
         }
     }
 
     private void openTutorialDialog() {
-        TutorialDialog dialog = new TutorialDialog(
-                this,
-                activeAccount,
-                accountRepository,
+        TutorialDialog.showFx(
+                stage,
+                activeAccount.getAccountType(),
                 this::onAddRecordClicked,
-                () -> switchNavigation(VIEW_ADVISOR)
+                () -> switchNavigation(VIEW_ADVISOR),
+                completed -> {
+                    if (completed && !activeAccount.isTutorialCompleted()) {
+                        activeAccount.setTutorialCompleted(true);
+                        accountRepository.updateAccount(activeAccount);
+                    }
+                }
         );
-        dialog.setVisible(true);
     }
 
     private void openSettingsDialog() {
-        SettingsDialog dialog = new SettingsDialog(
-                this,
+        openSettingsDialog(SettingsDialog.TAB_APPEARANCE);
+    }
+
+    private void openSettingsDialog(String initialTabKey) {
+        SettingsDialog.showFx(
+                stage,
                 activeAccount,
                 accountRepository,
-                () -> SwingUtilities.invokeLater(this::rebuildFrame),
+                budgetService,
+                rateProvider,
+                () -> Platform.runLater(this::rebuildFrame),
                 this::openTutorialDialog,
                 () -> onExportClicked(true),
+                () -> onExportClicked(false),
+                () -> onImportClicked(true),
+                () -> onImportClicked(false),
                 this::switchOrLogoutWorkspace,
-                this::deleteCurrentAccountAndSwitch
+                this::deleteCurrentAccountAndSwitch,
+                initialTabKey,
+                this::onAddRecordClicked,
+                () -> switchNavigation(VIEW_ADVISOR)
         );
-        dialog.setVisible(true);
     }
 
     private void rebuildFrame() {
         budgetService.removeObserver(summaryPanel);
-        budgetService.removeObserver(personalOverviewPanel);
+        budgetService.removeObserver(personalCategoryStrip);
         budgetService.removeObserver(companyLicensePanel);
         budgetService.removeObserver(analyticsChartPanel);
         budgetService.removeObserver(advisorAndCalendarPanel);
         budgetService.removeObserver(this);
+
         ThemePalette.setupTheme(AppConfigManager.getInstance().isDarkThemePreferred());
-        Rectangle bounds = getBounds();
-        int state = getExtendedState();
-        dispose();
+        double x = stage.getX();
+        double y = stage.getY();
+        double w = stage.getWidth();
+        double h = stage.getHeight();
+        boolean max = stage.isMaximized();
+        stage.close();
+
         MainFrame fresh = new MainFrame(budgetService, rateProvider, sqliteActive,
                 activeAccount, accountRepository, onSwitchWorkspaceCallback);
-        fresh.setBounds(bounds);
-        fresh.setExtendedState(state);
+        fresh.stage.setX(x);
+        fresh.stage.setY(y);
+        fresh.stage.setWidth(w);
+        fresh.stage.setHeight(h);
+        fresh.stage.setMaximized(max);
         fresh.setVisible(true);
     }
 
     private void switchOrLogoutWorkspace() {
         AppConfigManager.getInstance().clearActiveSession();
-        dispose();
+        stage.close();
         if (onSwitchWorkspaceCallback != null) {
             onSwitchWorkspaceCallback.run();
+        }
+    }
+
+    private void confirmAndDeleteCurrentAccount() {
+        Alert confirm = new Alert(Alert.AlertType.WARNING,
+                "'" + activeAccount.getDisplayName() + "' "
+                        + I18n.trEn("hesabı ve tüm abonelik verileri kalıcı olarak silinecek. Onaylıyor musunuz?",
+                        "account and all its subscription data will be permanently deleted. Do you confirm?"),
+                ButtonType.YES, ButtonType.NO);
+        confirm.initOwner(stage);
+        confirm.setTitle(I18n.trEn("Hesabı Kalıcı Olarak Kaldır", "Permanently Remove Account"));
+        Optional<ButtonType> res = confirm.showAndWait();
+        if (res.isPresent() && res.get() == ButtonType.YES) {
+            deleteCurrentAccountAndSwitch();
         }
     }
 
     private void deleteCurrentAccountAndSwitch() {
         accountRepository.deleteAccountAndData(activeAccount.getId());
         AppConfigManager.getInstance().clearActiveSession();
-        dispose();
+        stage.close();
         if (onSwitchWorkspaceCallback != null) {
             onSwitchWorkspaceCallback.run();
         }
     }
 
     private void onUpdateBudgetLimitClicked() {
-        String currentLimit = budgetService.getMonthlyBudgetLimitTRY().toPlainString();
-        String input = JOptionPane.showInputDialog(this,
-                I18n.trEn("Yeni aylık bütçe limitinizi girin (TL):", "Enter new monthly budget limit (TRY):"),
-                currentLimit);
+        if (activeAccount.isPersonalAccount()) return;
 
-        if (input != null && !input.isBlank()) {
+        TextInputDialog dlg = new TextInputDialog(budgetService.getMonthlyBudgetLimitTRY().toPlainString());
+        dlg.initOwner(stage);
+        dlg.setTitle(I18n.trEn("Kurumsal Bütçe Limiti", "Corporate Budget Limit"));
+        dlg.setHeaderText(I18n.trEn("Yeni aylık kurumsal bütçe limitini girin (TL):", "Enter new corporate monthly budget limit (TRY):"));
+
+        Optional<String> input = dlg.showAndWait();
+        if (input.isPresent() && !input.get().isBlank()) {
             try {
-                BigDecimal newLimit = new BigDecimal(input.trim().replace(",", "."));
+                BigDecimal newLimit = new BigDecimal(input.get().trim().replace(",", "."));
                 budgetService.setMonthlyBudgetLimitTRY(newLimit);
                 AppConfigManager.getInstance().setSavedMonthlyBudgetLimitForWorkspace(activeAccount.getId(), newLimit);
                 refreshTableData();
             } catch (NumberFormatException | InvalidAmountException ex) {
-                JOptionPane.showMessageDialog(this,
+                Alert err = new Alert(Alert.AlertType.ERROR,
                         I18n.trEn("Lütfen geçerli pozitif bir bütçe tutarı girin.", "Please enter a valid positive amount."),
-                        I18n.trEn("Geçersiz Tutar", "Invalid Amount"), JOptionPane.ERROR_MESSAGE);
+                        ButtonType.OK);
+                err.initOwner(stage);
+                err.showAndWait();
             }
         }
     }
 
-    private void onFetchLiveRatesClicked(JButton btn) {
-        btn.setEnabled(false);
+    private void onFetchLiveRatesClicked(Button btn) {
+        btn.setDisable(true);
         lblStatusBar.setText("TCMB sunucusuna bağlanılıyor...");
 
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() {
-                return rateProvider.refreshRatesFromTcmb();
-            }
-
-            @Override
-            protected void done() {
-                btn.setEnabled(true);
-                try {
-                    boolean success = get();
-                    updateLiveBadges();
-                    budgetService.notifyExchangeRatesUpdated();
-                    refreshTableData();
-                    if (success) {
-                        lblStatusBar.setText("TCMB günlük kurları güncellendi: " + rateProvider.getProviderName());
-                    } else {
-                        lblStatusBar.setText("TCMB servisine ulaşılamadı, önbellekteki kurlar kullanılıyor.");
-                    }
-                } catch (Exception ex) {
-                    lblStatusBar.setText("Kur güncelleme hatası: " + ex.getMessage());
-                }
-            }
-        }.execute();
+        Thread t = new Thread(() -> {
+            boolean success = rateProvider.refreshRatesFromTcmb();
+            Platform.runLater(() -> {
+                btn.setDisable(false);
+                updateLiveBadges();
+                budgetService.notifyExchangeRatesUpdated();
+                refreshTableData();
+                lblStatusBar.setText(success
+                        ? "TCMB günlük kurları güncellendi: " + rateProvider.getProviderName()
+                        : "TCMB servisine ulaşılamadı, önbellekteki kurlar kullanılıyor.");
+            });
+        });
+        t.setDaemon(true);
+        t.start();
     }
 
     private void onScanInvoicesClicked() {
-        InvoiceScanDialog dialog = new InvoiceScanDialog(this, budgetService.getAllRecords());
-        dialog.setVisible(true);
+        List<DetectedSubscription> accepted = InvoiceScanDialog.showFx(stage, budgetService.getAllRecords());
         int added = 0;
         StringBuilder errors = new StringBuilder();
-        for (DetectedSubscription suggestion : dialog.getAcceptedSuggestions()) {
+        for (DetectedSubscription suggestion : accepted) {
             try {
                 FinancialRecord rec = suggestion.toFinancialRecord();
                 rec.setWorkspaceId(activeAccount.getId());
@@ -1105,45 +1178,47 @@ public class MainFrame extends JFrame implements BudgetObserver {
                     "Fatura & Ekstre Tara: " + added + " yeni kayıt eklendi.",
                     "Scan Invoices & Statements: " + added + " new records added."));
             if (errors.length() > 0) {
-                JOptionPane.showMessageDialog(this, errors.toString(), "Bazı kayıtlar eklenemedi",
-                        JOptionPane.WARNING_MESSAGE);
+                Alert warn = new Alert(Alert.AlertType.WARNING, errors.toString(), ButtonType.OK);
+                warn.initOwner(stage);
+                warn.showAndWait();
             }
         }
     }
 
     private void onExportClicked(boolean asCsv) {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle(asCsv ? "CSV Yedeği / Raporu Olarak Kaydet" : "JSON Yedeği / Raporu Olarak Kaydet");
-        chooser.setSelectedFile(new File(asCsv ? "subguard_yedek.csv" : "subguard_yedek.json"));
-        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
-            File file = chooser.getSelectedFile();
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(asCsv ? "CSV Yedeği Olarak Kaydet" : "JSON Yedeği Olarak Kaydet");
+        chooser.setInitialFileName(asCsv ? "subloom_yedek.csv" : "subloom_yedek.json");
+        File file = chooser.showSaveDialog(stage);
+        if (file != null) {
             try {
                 if (asCsv) {
                     exportService.exportToCsv(budgetService.getAllRecords(), rateProvider, file.toPath());
                 } else {
                     exportService.exportToJson(budgetService.getAllRecords(), rateProvider, file.toPath());
                 }
-                lblStatusBar.setText("Yedek / rapor dışa aktarıldı: " + file.getAbsolutePath());
-                JOptionPane.showMessageDialog(this,
-                        "Dosya başarıyla kaydedildi:\n" + file.getAbsolutePath(),
-                        "Dışa Aktarma Başarılı",
-                        JOptionPane.INFORMATION_MESSAGE);
+                lblStatusBar.setText("Yedek dışa aktarıldı: " + file.getAbsolutePath());
+                Alert info = new Alert(Alert.AlertType.INFORMATION,
+                        "Dosya başarıyla kaydedildi:\n" + file.getAbsolutePath(), ButtonType.OK);
+                info.initOwner(stage);
+                info.showAndWait();
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this,
-                        "Dışa aktarma hatası: " + ex.getMessage(),
-                        "Hata", JOptionPane.ERROR_MESSAGE);
+                Alert err = new Alert(Alert.AlertType.ERROR, "Dışa aktarma hatası: " + ex.getMessage(), ButtonType.OK);
+                err.initOwner(stage);
+                err.showAndWait();
             }
         }
     }
 
     private void onImportClicked(boolean fromCsv) {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle(fromCsv ? "CSV Yedeğinden Geri Yükle" : "JSON Yedeğinden Geri Yükle");
-        chooser.setFileFilter(new FileNameExtensionFilter(
-                fromCsv ? "CSV Yedek Dosyası (*.csv)" : "JSON Yedek Dosyası (*.json)",
-                fromCsv ? "csv" : "json"));
-        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-            File file = chooser.getSelectedFile();
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(fromCsv ? "CSV Yedeğinden Geri Yükle" : "JSON Yedeğinden Geri Yükle");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
+                fromCsv ? "CSV (*.csv)" : "JSON (*.json)",
+                fromCsv ? "*.csv" : "*.json"
+        ));
+        File file = chooser.showOpenDialog(stage);
+        if (file != null) {
             try {
                 List<FinancialRecord> imported = fromCsv
                         ? exportService.importFromCsv(file.toPath())
@@ -1154,43 +1229,15 @@ public class MainFrame extends JFrame implements BudgetObserver {
                 }
                 refreshTableData();
                 lblStatusBar.setText("Yedekten geri yüklendi: " + imported.size() + " kayıt aktarıldı.");
-                JOptionPane.showMessageDialog(this,
-                        imported.size() + " kayıt başarıyla bütçeye geri yüklendi.",
-                        "İçe Aktarma Başarılı",
-                        JOptionPane.INFORMATION_MESSAGE);
+                Alert info = new Alert(Alert.AlertType.INFORMATION,
+                        imported.size() + " kayıt başarıyla geri yüklendi.", ButtonType.OK);
+                info.initOwner(stage);
+                info.showAndWait();
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this,
-                        "İçe aktarma hatası: " + ex.getMessage(),
-                        "Hata", JOptionPane.ERROR_MESSAGE);
+                Alert err = new Alert(Alert.AlertType.ERROR, "İçe aktarma hatası: " + ex.getMessage(), ButtonType.OK);
+                err.initOwner(stage);
+                err.showAndWait();
             }
-        }
-    }
-
-    private void notifySystemTrayIfUpcomingBills() {
-        List<Subscription> upcoming = budgetService.getUpcomingSubscriptions(LocalDate.now(), 7);
-        if (upcoming.isEmpty() || !SystemTray.isSupported()) {
-            return;
-        }
-        try {
-            SystemTray tray = SystemTray.getSystemTray();
-            BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g2 = img.createGraphics();
-            g2.setColor(ThemePalette.primary());
-            g2.fillRoundRect(1, 1, 14, 14, 6, 6);
-            g2.dispose();
-
-            TrayIcon icon = new TrayIcon(img, "SubGuard");
-            icon.setImageAutoSize(true);
-            tray.add(icon);
-
-            Subscription nearest = upcoming.get(0);
-            long days = nearest.getDaysUntilNextBilling(LocalDate.now());
-            icon.displayMessage(
-                    "SubGuard • " + upcoming.size() + " Yaklaşan Ödeme",
-                    nearest.getTitle() + " ödemesine " + (days == 0 ? "bugün" : days + " gün") + " kaldı.",
-                    TrayIcon.MessageType.INFO
-            );
-        } catch (Exception ignored) {
         }
     }
 
@@ -1199,13 +1246,15 @@ public class MainFrame extends JFrame implements BudgetObserver {
             for (FinancialRecord record : budgetService.getAllRecords()) {
                 budgetService.updateRecord(record);
             }
-            AppConfigManager.getInstance().setSavedMonthlyBudgetLimitForWorkspace(
-                    activeAccount.getId(), budgetService.getMonthlyBudgetLimitTRY());
-            AppConfigManager.getInstance().setDarkThemePreferred(darkThemeActive);
+            if (activeAccount.isCompanyAccount()) {
+                AppConfigManager.getInstance().setSavedMonthlyBudgetLimitForWorkspace(
+                        activeAccount.getId(), budgetService.getMonthlyBudgetLimitTRY());
+            }
             AppConfigManager.getInstance().saveConfig();
         } catch (Exception ignored) {
         } finally {
-            dispose();
+            stage.close();
+            Platform.exit();
             System.exit(0);
         }
     }
@@ -1214,70 +1263,56 @@ public class MainFrame extends JFrame implements BudgetObserver {
         ThemePalette.setupTheme(dark);
     }
 
-    private void toggleLookAndFeel() {
-        try {
-            darkThemeActive = !darkThemeActive;
-            AppConfigManager.getInstance().setDarkThemePreferred(darkThemeActive);
-            applyTheme(darkThemeActive);
-            SwingUtilities.updateComponentTreeUI(this);
-            applyThemeStyles();
-            personalOverviewPanel.applyThemeStyles();
-            summaryPanel.applyThemeStyles();
-            companyLicensePanel.applyThemeStyles();
-            analyticsChartPanel.applyThemeStyles();
-            advisorAndCalendarPanel.applyThemeStyles();
-            recordTable.repaint();
-        } catch (Exception ignored) {
+    public void setVisible(boolean visible) {
+        if (visible) {
+            WelcomeAuthFrame.closeAllWelcomeStages();
+            stage.setMaximized(true);
+            stage.show();
+            if (!activeAccount.isTutorialCompleted()) {
+                javafx.animation.PauseTransition pt = new javafx.animation.PauseTransition(javafx.util.Duration.millis(250));
+                pt.setOnFinished(ev -> openTutorialDialog());
+                pt.play();
+            }
+        } else {
+            stage.hide();
         }
     }
 
-    private JComponent createBrandShieldIcon() {
-        JComponent icon = new JComponent() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                int w = getWidth();
-                int h = getHeight();
-                Color c2 = activeAccount.isCompanyAccount() ? ThemePalette.purple() : ThemePalette.info();
-                GradientPaint gp = new GradientPaint(0, 0, ThemePalette.primary(), w, h, c2);
-                g2.setPaint(gp);
-                g2.fill(new RoundRectangle2D.Double(0, 0, w, h, 10, 10));
-                g2.setColor(Color.WHITE);
-                g2.setFont(getFont().deriveFont(Font.BOLD, 16f));
-                FontMetrics fm = g2.getFontMetrics();
-                String s = activeAccount.isCompanyAccount() ? "C" : "S";
-                g2.drawString(s, (w - fm.stringWidth(s)) / 2, (h + fm.getAscent() - fm.getDescent()) / 2);
-                g2.dispose();
-            }
+    public void toFront() {
+        stage.toFront();
+    }
 
-            @Override
-            public Dimension getPreferredSize() {
-                return new Dimension(36, 36);
-            }
-        };
-        icon.setOpaque(false);
-        return icon;
+    public void requestFocus() {
+        stage.requestFocus();
+    }
+
+    public void dispose() {
+        stage.close();
     }
 
     @Override
     public void onRecordAdded(FinancialRecord record, BigDecimal newMonthlyTotalInTRY) {
-        lblStatusBar.setText(I18n.trEn("Eklendi: ", "Added: ") + record.getTitle() + " • " + I18n.trEn("Yeni Aylık Toplam: ", "New Monthly Total: ") + newMonthlyTotalInTRY + " ₺");
+        lblStatusBar.setText(I18n.trEn("Eklendi: ", "Added: ") + record.getTitle()
+                + " • " + I18n.trEn("Aylık Toplam Harcama: ", "Monthly Total Spend: ") + newMonthlyTotalInTRY + " ₺");
     }
 
     @Override
     public void onRecordRemoved(FinancialRecord record, BigDecimal newMonthlyTotalInTRY) {
-        lblStatusBar.setText(I18n.trEn("Silindi: ", "Removed: ") + record.getTitle() + " • " + I18n.trEn("Yeni Aylık Toplam: ", "New Monthly Total: ") + newMonthlyTotalInTRY + " ₺");
+        lblStatusBar.setText(I18n.trEn("Silindi: ", "Removed: ") + record.getTitle()
+                + " • " + I18n.trEn("Aylık Toplam Harcama: ", "Monthly Total Spend: ") + newMonthlyTotalInTRY + " ₺");
     }
 
     @Override
     public void onRecordUpdated(FinancialRecord record, BigDecimal newMonthlyTotalInTRY) {
-        lblStatusBar.setText(I18n.trEn("Güncellendi: ", "Updated: ") + record.getTitle() + " • " + I18n.trEn("Aylık Toplam: ", "Monthly Total: ") + newMonthlyTotalInTRY + " ₺");
+        lblStatusBar.setText(I18n.trEn("Güncellendi: ", "Updated: ") + record.getTitle()
+                + " • " + I18n.trEn("Aylık Toplam Harcama: ", "Monthly Total Spend: ") + newMonthlyTotalInTRY + " ₺");
     }
 
     @Override
     public void onBudgetLimitChanged(BigDecimal newLimitInTRY, BigDecimal currentMonthlyTotalInTRY) {
-        lblStatusBar.setText(I18n.trEn("Bütçe limiti güncellendi: ", "Budget limit updated: ") + newLimitInTRY + " ₺");
+        if (activeAccount.isCompanyAccount()) {
+            lblStatusBar.setText(I18n.trEn("Kurumsal bütçe limiti güncellendi: ", "Corporate budget limit updated: ") + newLimitInTRY + " ₺");
+        }
     }
 
     @Override
@@ -1287,105 +1322,8 @@ public class MainFrame extends JFrame implements BudgetObserver {
 
     @Override
     public void onBudgetExceeded(BudgetExceededException exception) {
-        lblStatusBar.setText(I18n.trEn("BÜTÇE AŞIMI: ", "BUDGET EXCEEDED: ") + exception.getMessage());
-    }
-
-    private class CategoryPillRenderer extends DefaultTableCellRenderer {
-        private Color pillColor = ThemePalette.textMuted();
-
-        @Override
-        public Component getTableCellRendererComponent(JTable table, Object value,
-                                                       boolean isSelected, boolean hasFocus, int row, int column) {
-            JLabel label = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-            label.setHorizontalAlignment(SwingConstants.CENTER);
-            label.setFont(label.getFont().deriveFont(Font.BOLD, 11f));
-
-            int modelRow = table.convertRowIndexToModel(row);
-            FinancialRecord rec = tableModel.getRecordAt(modelRow);
-            if (rec != null) {
-                pillColor = ThemePalette.categoryColor(rec.getCategory());
-            }
-            if (!isSelected) {
-                label.setForeground(pillColor);
-            }
-            return label;
-        }
-
-        @Override
-        protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int w = getWidth();
-            int h = getHeight();
-            int alpha = ThemePalette.isDark() ? 38 : 26;
-            g2.setColor(new Color(pillColor.getRed(), pillColor.getGreen(), pillColor.getBlue(), alpha));
-            int pillW = Math.min(w - 14, 136);
-            int pillH = 24;
-            g2.fill(new RoundRectangle2D.Double((w - pillW) / 2.0, (h - pillH) / 2.0, pillW, pillH, 12, 12));
-            g2.dispose();
-            super.paintComponent(g);
-        }
-    }
-
-    private class NextPaymentBadgeRenderer extends DefaultTableCellRenderer {
-        @Override
-        public Component getTableCellRendererComponent(JTable table, Object value,
-                                                       boolean isSelected, boolean hasFocus, int row, int column) {
-            JLabel label = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-            label.setHorizontalAlignment(SwingConstants.CENTER);
-            label.setFont(label.getFont().deriveFont(Font.PLAIN, 11.5f));
-
-            if (!isSelected) {
-                int modelRow = table.convertRowIndexToModel(row);
-                FinancialRecord rec = tableModel.getRecordAt(modelRow);
-                if (rec instanceof Subscription sub && sub.isActive()) {
-                    long days = sub.getDaysUntilNextBilling(LocalDate.now());
-                    if (days <= 3) {
-                        label.setForeground(ThemePalette.danger());
-                        label.setFont(label.getFont().deriveFont(Font.BOLD, 11.5f));
-                    } else if (days <= 7) {
-                        label.setForeground(ThemePalette.warning());
-                        label.setFont(label.getFont().deriveFont(Font.BOLD, 11.5f));
-                    } else {
-                        label.setForeground(ThemePalette.textSecondary());
-                    }
-                } else {
-                    label.setForeground(ThemePalette.textMuted());
-                }
-            }
-            return label;
-        }
-    }
-
-    private static class StatusPillRenderer extends DefaultTableCellRenderer {
-        @Override
-        public Component getTableCellRendererComponent(JTable table, Object value,
-                                                       boolean isSelected, boolean hasFocus, int row, int column) {
-            String raw = value == null ? "" : value.toString();
-            boolean isActive = raw.equalsIgnoreCase("Aktif") || raw.equalsIgnoreCase("Active");
-            boolean isPaused = raw.equalsIgnoreCase("Pasif") || raw.equalsIgnoreCase("Paused");
-            boolean isCancelPlanned = raw.contains("İptal") || raw.contains("Cancel");
-
-            String display = isActive ? "● " + raw
-                    : (isPaused ? "○ " + raw
-                    : (isCancelPlanned ? "▲ " + raw : "◆ " + raw));
-
-            JLabel label = (JLabel) super.getTableCellRendererComponent(table, display, isSelected, hasFocus, row, column);
-            label.setHorizontalAlignment(SwingConstants.CENTER);
-            label.setFont(label.getFont().deriveFont(Font.BOLD, 11.5f));
-
-            if (!isSelected) {
-                if (isActive) {
-                    label.setForeground(ThemePalette.success());
-                } else if (isCancelPlanned) {
-                    label.setForeground(ThemePalette.warning());
-                } else if (isPaused) {
-                    label.setForeground(ThemePalette.textMuted());
-                } else {
-                    label.setForeground(ThemePalette.info());
-                }
-            }
-            return label;
+        if (activeAccount.isCompanyAccount()) {
+            lblStatusBar.setText(I18n.trEn("KURUMSAL BÜTÇE AŞIMI: ", "CORPORATE BUDGET EXCEEDED: ") + exception.getMessage());
         }
     }
 }
