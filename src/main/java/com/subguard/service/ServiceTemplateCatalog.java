@@ -68,11 +68,16 @@ public final class ServiceTemplateCatalog {
         }
         String normalized = title.trim().toLowerCase(java.util.Locale.ROOT);
         for (ServicePreset preset : PRESETS) {
-            String fullTitle = preset.getFullTitle().toLowerCase(java.util.Locale.ROOT);
-            String serviceName = preset.getServiceName().toLowerCase(java.util.Locale.ROOT);
-            if (normalized.equals(fullTitle) || normalized.startsWith(serviceName)) {
+            if (normalized.equals(preset.getFullTitle().toLowerCase(java.util.Locale.ROOT))) {
                 return preset;
             }
+        }
+        // A provider name alone does not identify a plan when several exist.
+        List<ServicePreset> matches = PRESETS.stream()
+                .filter(p -> normalized.equals(p.getServiceName().toLowerCase(java.util.Locale.ROOT)))
+                .toList();
+        if (matches.size() == 1) {
+            return matches.get(0);
         }
         return null;
     }

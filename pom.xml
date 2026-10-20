@@ -20,6 +20,19 @@
     </properties>
 
     <dependencies>
+        <!-- Explicit dependency for lossless, escaped backup JSON serialization. -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+            <version>2.11.0</version>
+            <!-- Keep the annotation version already supplied by the Google client stack. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>com.google.errorprone</groupId>
+                    <artifactId>error_prone_annotations</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <!-- Modern Windows 11 Look and Feel (Karanlık ve Aydınlık Tema) -->
         <dependency>
             <groupId>com.formdev</groupId>

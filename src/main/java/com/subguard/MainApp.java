@@ -1,18 +1,19 @@
 package com.subguard;
 
 import com.subguard.model.*;
-import com.subguard.pattern.factory.FinancialRecordFactory;
 import com.subguard.pattern.singleton.AppConfigManager;
 import com.subguard.pattern.strategy.TcmbLiveExchangeRateProvider;
 import com.subguard.repository.AccountRepository;
 import com.subguard.repository.SqliteFinancialRepository;
 import com.subguard.service.BudgetAnalysisService;
+import com.subguard.service.ReminderService;
+import com.subguard.service.FileReminderDeliveryStore;
+import com.subguard.runtime.SystemTrayReminderNotifier;
 import com.subguard.ui.MainFrame;
 import com.subguard.ui.WelcomeAuthFrame;
 
 import javax.swing.*;
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.Optional;
 
 /**
@@ -21,6 +22,35 @@ import java.util.Optional;
  * sözleşme onaylı hesap oluşturma sihirbazını ve SQLite çalışma alanı izolasyonunu başlatır.
  */
 public class MainApp {
+    private static ReminderService reminders;
+    private static SystemTrayReminderNotifier reminderNotifier;
+
+    private static void stopReminders() {
+        if (reminders != null) reminders.close();
+        if (reminderNotifier != null) reminderNotifier.close();
+        reminders = null;
+        reminderNotifier = null;
+    }
+
+    private static void startReminders(UserAccount account) {
+        stopReminders();
+        try {
+            AppConfigManager config = AppConfigManager.getInstance();
+            // A dedicated repository keeps polling independent of subsequent workspace switches.
+            SqliteFinancialRepository repository = new SqliteFinancialRepository(config.getDatabaseFilePath());
+            if (!repository.isSqliteActive()) return;
+            repository.setCurrentWorkspaceId(account.getId());
+            reminderNotifier = new SystemTrayReminderNotifier();
+            reminders = new ReminderService(account.getId(), repository::findAll,
+                    java.time.Clock.system(java.time.ZoneId.of(account.getTimeZone())),
+                    new FileReminderDeliveryStore(config.getAppDataDir(), account.getId()), reminderNotifier);
+            reminders.start();
+        } catch (RuntimeException e) {
+            stopReminders();
+            java.util.logging.Logger.getLogger(MainApp.class.getName()).log(
+                    java.util.logging.Level.WARNING, "Hatırlatıcı servisi başlatılamadı.", e);
+        }
+    }
 
     public static void main(String[] args) {
         AppConfigManager config = AppConfigManager.getInstance();
@@ -58,6 +88,7 @@ public class MainApp {
     private static void openWelcomeWindow(SqliteFinancialRepository financialRepository,
                                           AccountRepository accountRepository,
                                           TcmbLiveExchangeRateProvider rateProvider) {
+        stopReminders();
         WelcomeAuthFrame welcomeFrame = new WelcomeAuthFrame(accountRepository, authenticatedAccount ->
                 openWorkspaceWindow(authenticatedAccount, financialRepository, accountRepository, rateProvider)
         );
@@ -68,6 +99,7 @@ public class MainApp {
                                             SqliteFinancialRepository financialRepository,
                                             AccountRepository accountRepository,
                                             TcmbLiveExchangeRateProvider rateProvider) {
+        stopReminders();
         financialRepository.setCurrentWorkspaceId(account.getId());
 
         BigDecimal workspaceBudget = AppConfigManager.getInstance()
@@ -80,12 +112,6 @@ public class MainApp {
                 financialRepository, rateProvider, workspaceBudget
         );
 
-        if (financialRepository.count() == 0) {
-            seedWorkspaceStarterData(account, budgetService);
-        }
-
-        budgetService.syncSubscriptionCatalogPrices();
-
         MainFrame mainFrame = new MainFrame(
                 budgetService,
                 rateProvider,
@@ -97,63 +123,7 @@ public class MainApp {
         mainFrame.setVisible(true);
         mainFrame.toFront();
         mainFrame.requestFocus();
+        startReminders(account);
     }
 
-    private static void seedWorkspaceStarterData(UserAccount account, BudgetAnalysisService budgetService) {
-        LocalDate today = LocalDate.now();
-
-        if (account.isPersonalAccount()) {
-            Subscription netflix = FinancialRecordFactory.createSubscription(
-                    BillingCycle.MONTHLY, "Netflix (Standart Plan)", new BigDecimal("229.99"),
-                    Currency.TRY, Category.STREAMING, today.minusMonths(2).plusDays(4), account.getEmail()
-            );
-            netflix.setWorkspaceId(account.getId());
-            budgetService.addRecord(netflix);
-
-            Subscription spotify = FinancialRecordFactory.createSubscription(
-                    BillingCycle.MONTHLY, "Spotify (Bireysel)", new BigDecimal("59.99"),
-                    Currency.TRY, Category.STREAMING, today.minusMonths(5).plusDays(11), account.getEmail()
-            );
-            spotify.setWorkspaceId(account.getId());
-            budgetService.addRecord(spotify);
-
-            Subscription icloud = FinancialRecordFactory.createSubscription(
-                    BillingCycle.MONTHLY, "Apple iCloud+ (200 GB)", new BigDecimal("39.99"),
-                    Currency.TRY, Category.CLOUD, today.minusMonths(3).plusDays(8), account.getEmail()
-            );
-            icloud.setWorkspaceId(account.getId());
-            budgetService.addRecord(icloud);
-        } else {
-            Subscription github = FinancialRecordFactory.createSubscription(
-                    BillingCycle.MONTHLY, "GitHub Team & Copilot", new BigDecimal("190.00"),
-                    Currency.USD, Category.SOFTWARE, today.minusMonths(3).plusDays(5), account.getEmail()
-            );
-            github.setWorkspaceId(account.getId());
-            github.setDepartment("Mühendislik");
-            github.setLicenseTotalSeats(15);
-            github.setLicenseUsedSeats(13);
-            budgetService.addRecord(github);
-
-            Subscription figma = FinancialRecordFactory.createSubscription(
-                    BillingCycle.MONTHLY, "Figma Organization", new BigDecimal("135.00"),
-                    Currency.EUR, Category.SOFTWARE, today.minusMonths(2).plusDays(9), account.getEmail()
-            );
-            figma.setWorkspaceId(account.getId());
-            figma.setDepartment("Tasarım");
-            figma.setLicenseTotalSeats(10);
-            figma.setLicenseUsedSeats(8);
-            budgetService.addRecord(figma);
-
-            AnnualSubscription jetbrains = FinancialRecordFactory.createDiscountedAnnualSubscription(
-                    "JetBrains (All Products Pack)", new BigDecimal("1200.00"),
-                    Currency.EUR, Category.SOFTWARE, today.minusMonths(11).plusDays(6),
-                    account.getEmail(), new BigDecimal("15")
-            );
-            jetbrains.setWorkspaceId(account.getId());
-            jetbrains.setDepartment("Mühendislik");
-            jetbrains.setLicenseTotalSeats(8);
-            jetbrains.setLicenseUsedSeats(8);
-            budgetService.addRecord(jetbrains);
-        }
-    }
 }

@@ -17,6 +17,9 @@ import com.google.api.services.gmail.model.Message;
 import com.google.api.services.gmail.model.MessagePart;
 import com.google.api.services.gmail.model.MessagePartHeader;
 
+import com.subguard.pattern.singleton.AppConfigManager;
+import com.subguard.service.WorkspaceCredentialStore;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -47,10 +50,17 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
     private final Path clientSecretFile;
     private final Path tokenStoreDir;
     private final int maxMessages;
+    private final String workspaceId;
 
     public GoogleOAuthGmailScanner(Path appDataDir, int maxMessages) {
+        this(appDataDir, maxMessages, AppConfigManager.getInstance().getActiveAccountId()
+                .orElseThrow(() -> new IllegalStateException("Gmail için önce çalışma alanına giriş yapın.")));
+    }
+
+    public GoogleOAuthGmailScanner(Path appDataDir, int maxMessages, String workspaceId) {
         this.clientSecretFile = appDataDir.resolve("client_secret.json");
-        this.tokenStoreDir = appDataDir.resolve("google_tokens");
+        this.tokenStoreDir = WorkspaceCredentialStore.gmailDirectory(appDataDir, workspaceId);
+        this.workspaceId = workspaceId;
         this.maxMessages = maxMessages;
     }
 
@@ -87,7 +97,7 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
                 .build();
         LocalServerReceiver receiver = new LocalServerReceiver.Builder().setPort(-1).build(); // rastgele boş port
         // Varsayılan tarayıcıda Google onay ekranını açar
-        return new AuthorizationCodeInstalledApp(flow, receiver).authorize("user");
+        return new AuthorizationCodeInstalledApp(flow, receiver).authorize(workspaceId);
     }
 
     @Override
