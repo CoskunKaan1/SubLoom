@@ -5,6 +5,7 @@ import com.subguard.model.Subscription;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.*;
@@ -44,6 +45,16 @@ public final class ReminderService implements AutoCloseable {
         this.notifier = Objects.requireNonNull(notifier);
     }
 
+    public static ZoneId resolveZoneId(String timeZone) {
+        if (timeZone != null && !timeZone.isBlank()) {
+            try {
+                return ZoneId.of(timeZone.trim());
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return ZoneId.systemDefault();
+    }
+
     public synchronized void start() {
         if (closed || executor != null) return;
         executor = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -60,8 +71,10 @@ public final class ReminderService implements AutoCloseable {
 
     public synchronized void checkNow() {
         if (closed) return;
+        List<FinancialRecord> currentRecords = records.get();
+        if (currentRecords == null) return;
         LocalDate today = LocalDate.now(clock);
-        for (FinancialRecord record : records.get()) {
+        for (FinancialRecord record : currentRecords) {
             if (!(record instanceof Subscription sub) || !sub.isActive()
                     || !workspaceId.equals(sub.getWorkspaceId())) continue;
             sendIfDue(sub, "renewal", sub.getNextBillingDate(today), today);

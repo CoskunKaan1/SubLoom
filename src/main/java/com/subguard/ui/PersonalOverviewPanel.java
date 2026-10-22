@@ -21,7 +21,7 @@ import java.util.Map;
 
 /**
  * Bireysel Kullanım (AccountType.PERSONAL) için bütçe limitinden tamamen arındırılmış,
- * yalnızca yapılan harcamaların kategori dağılımını gösteren sade JavaFX özet bileşeni.
+ * yalnızca yapılan harcamaların kategori dağılımını kullanıcının baz para biriminde gösteren sade JavaFX özet bileşeni.
  */
 public class PersonalOverviewPanel extends VBox implements BudgetObserver {
 
@@ -56,7 +56,8 @@ public class PersonalOverviewPanel extends VBox implements BudgetObserver {
         if (cachedService == null) return;
 
         categorySimpleContainer.getChildren().clear();
-        Map<Category, Double> byCat = cachedService.getSpendingBreakdownByCategoryInTRY(cachedRecords);
+        String baseSymbol = cachedService.getBaseCurrency().getSymbol();
+        Map<Category, Double> byCat = cachedService.getSpendingBreakdownByCategory(cachedRecords);
         double totalCat = byCat.values().stream().mapToDouble(Double::doubleValue).sum();
 
         if (byCat.isEmpty() || totalCat <= 0) {
@@ -74,14 +75,14 @@ public class PersonalOverviewPanel extends VBox implements BudgetObserver {
                     double val = entry.getValue();
                     double ratio = totalCat > 0 ? val / totalCat : 0.0;
                     int pct = (int) Math.round(ratio * 100);
-                    VBox item = createCategoryChip(entry.getKey(), val, pct, ratio);
+                    VBox item = createCategoryChip(entry.getKey(), val, baseSymbol, pct, ratio);
                     HBox.setHgrow(item, Priority.ALWAYS);
                     pillsRow.getChildren().add(item);
                 });
         categorySimpleContainer.getChildren().add(pillsRow);
     }
 
-    private VBox createCategoryChip(Category cat, double amountTry, int pct, double ratio) {
+    private VBox createCategoryChip(Category cat, double amountBase, String baseSymbol, int pct, double ratio) {
         VBox box = new VBox(4);
         box.getStyleClass().add("elevated-card");
         String hex = ThemePalette.toHex(ThemePalette.categoryColor(cat));
@@ -89,10 +90,11 @@ public class PersonalOverviewPanel extends VBox implements BudgetObserver {
         HBox top = new HBox(6);
         top.setAlignment(Pos.CENTER_LEFT);
         Label nameLbl = new Label(cat.getLocalizedName() + " (%" + pct + ")");
+        nameLbl.setWrapText(true);
         nameLbl.setStyle("-fx-font-weight: 700; -fx-font-size: 11.5px;");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label valLbl = new Label(I18n.formatCurrency(amountTry, "₺"));
+        Label valLbl = new Label(I18n.formatCurrency(amountBase, baseSymbol));
         valLbl.setStyle("-fx-font-weight: 800; -fx-font-size: 11.5px; -fx-text-fill: " + hex + ";");
         top.getChildren().addAll(nameLbl, spacer, valLbl);
 

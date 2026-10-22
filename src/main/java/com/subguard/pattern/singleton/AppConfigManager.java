@@ -16,7 +16,7 @@ import java.util.Properties;
 /**
  * Singleton Tasarım Deseni: Uygulama veri dizinini (AppData/Local/SubGuard),
  * kullanıcının aylık bütçe limitini, tema tercihini (DARK / LIGHT / SYSTEM),
- * dil tercihini (TR / EN), aktif çalışma alanı oturumunu ve TCMB döviz kurlarını
+ * dil tercihini (TR / EN / DE / FR / ES / RU), aktif çalışma alanı oturumunu ve TCMB döviz kurlarını
  * tek bir örnek üzerinden yerel diskte yönetir.
  */
 public final class AppConfigManager {
@@ -82,18 +82,50 @@ public final class AppConfigManager {
         return databaseFilePath;
     }
 
+    private static String normalizeWorkspaceKey(String workspaceId) {
+        return (workspaceId == null || workspaceId.isBlank()) ? "default" : workspaceId.trim();
+    }
+
+    public boolean hasSavedMonthlyBudgetLimitForWorkspace(String workspaceId) {
+        String key = "monthly.budget.limit." + normalizeWorkspaceKey(workspaceId);
+        String raw = properties.getProperty(key);
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        try {
+            return new BigDecimal(raw.trim()).compareTo(BigDecimal.ZERO) > 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
     public BigDecimal getSavedMonthlyBudgetLimit() {
         String activeId = getActiveAccountId().orElse("default");
         return getSavedMonthlyBudgetLimitForWorkspace(activeId);
     }
 
     public BigDecimal getSavedMonthlyBudgetLimitForWorkspace(String workspaceId) {
-        String key = "monthly.budget.limit." + (workspaceId == null ? "default" : workspaceId);
-        String val = properties.getProperty(key, properties.getProperty("monthly.budget.limit", "2500.00"));
+        return getSavedMonthlyBudgetLimitForWorkspace(workspaceId, new BigDecimal("2500.00"));
+    }
+
+    public BigDecimal getSavedMonthlyBudgetLimitForWorkspace(String workspaceId, BigDecimal defaultLimit) {
+        BigDecimal fallback = (defaultLimit != null && defaultLimit.compareTo(BigDecimal.ZERO) > 0)
+                ? defaultLimit
+                : new BigDecimal("2500.00");
+        String normalizedId = normalizeWorkspaceKey(workspaceId);
+        String key = "monthly.budget.limit." + normalizedId;
+        String val = properties.getProperty(key);
+        if ((val == null || val.isBlank()) && "default".equals(normalizedId)) {
+            val = properties.getProperty("monthly.budget.limit");
+        }
+        if (val == null || val.isBlank()) {
+            return fallback;
+        }
         try {
-            return new BigDecimal(val);
+            BigDecimal parsed = new BigDecimal(val.trim());
+            return parsed.compareTo(BigDecimal.ZERO) > 0 ? parsed : fallback;
         } catch (NumberFormatException e) {
-            return new BigDecimal("2500.00");
+            return fallback;
         }
     }
 
@@ -103,10 +135,13 @@ public final class AppConfigManager {
     }
 
     public void setSavedMonthlyBudgetLimitForWorkspace(String workspaceId, BigDecimal limit) {
-        if (limit != null) {
-            String key = "monthly.budget.limit." + (workspaceId == null ? "default" : workspaceId);
+        if (limit != null && limit.compareTo(BigDecimal.ZERO) > 0) {
+            String normalizedId = normalizeWorkspaceKey(workspaceId);
+            String key = "monthly.budget.limit." + normalizedId;
             properties.setProperty(key, limit.toPlainString());
-            properties.setProperty("monthly.budget.limit", limit.toPlainString());
+            if ("default".equals(normalizedId)) {
+                properties.setProperty("monthly.budget.limit", limit.toPlainString());
+            }
             saveConfig();
         }
     }

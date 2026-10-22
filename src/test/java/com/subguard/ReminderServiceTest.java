@@ -1,6 +1,7 @@
 package com.subguard;
 
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 import com.subguard.service.FileReminderDeliveryStore;
 import com.subguard.service.ReminderService;
 import org.junit.jupiter.api.Test;
@@ -106,13 +107,16 @@ class ReminderServiceTest {
     }
 
     @Test
-    void respectsAccountTimeZoneAtTheDateBoundary() {
+    void respectsAccountTimeZoneAtTheDateBoundaryAndFallsBackSafelyForInvalidZone() {
         addSubscription("subscription", "ws", LocalDate.of(2026, 10, 20), 0);
-        Clock istanbul = Clock.fixed(Instant.parse("2026-10-19T21:30:00Z"), ZoneId.of("Europe/Istanbul"));
+        Clock istanbul = Clock.fixed(Instant.parse("2026-10-19T21:30:00Z"),
+                ReminderService.resolveZoneId("Europe/Istanbul"));
         try (var service = new ReminderService("ws", () -> records, istanbul,
                 new FileReminderDeliveryStore(directory, "ws"), r -> { delivered.add(r); return true; })) {
             service.checkNow();
         }
         assertEquals(1, delivered.size());
+        assertEquals(ZoneId.systemDefault(), ReminderService.resolveZoneId("Invalid/Timezone_ID"));
+        assertEquals(ZoneId.systemDefault(), ReminderService.resolveZoneId(""));
     }
 }

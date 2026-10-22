@@ -5,11 +5,18 @@ import com.subguard.interfaces.Billable;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Düzenli tekrarlanan abonelikleri temsil eden soyut alt sınıf (Abstract Subclass).
- * İptal planlama, yenileme/iptal hatırlatıcıları ve şirket lisans koltuk takibini destekler.
+ * İptal planlama, yenileme/iptal hatırlatıcıları, şirket lisans koltuk takibi ve
+ * atanmış çalışan e-postaları (assignedMembers / Offboarding) yönetimini destekler.
  */
 public abstract class Subscription extends FinancialRecord implements Billable {
     private LocalDate billingStartDate;
@@ -23,9 +30,10 @@ public abstract class Subscription extends FinancialRecord implements Billable {
     private String cancellationReason = "";
     private int reminderDaysBefore = 3;
 
-    // Şirket Yönetimi: Lisans ve Kullanım Alanları
+    // Şirket Yönetimi: Lisans Koltuğu ve Çalışan Atama (Offboarding) Alanları
     private int licenseTotalSeats = 1;
     private int licenseUsedSeats = 1;
+    private String assignedMembers = "";
 
     protected Subscription(String title, BigDecimal baseAmount, Currency currency,
                            Category category, LocalDate billingStartDate,
@@ -141,6 +149,60 @@ public abstract class Subscription extends FinancialRecord implements Billable {
         this.licenseUsedSeats = Math.max(0, Math.min(this.licenseTotalSeats, licenseUsedSeats));
     }
 
+    public String getAssignedMembers() {
+        return assignedMembers;
+    }
+
+    public void setAssignedMembers(String assignedMembers) {
+        if (assignedMembers == null || assignedMembers.isBlank()) {
+            this.assignedMembers = "";
+            return;
+        }
+        this.assignedMembers = Arrays.stream(assignedMembers.split("[,;\\n]+"))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .collect(Collectors.joining(", "));
+    }
+
+    public List<String> getAssignedMemberList() {
+        if (assignedMembers == null || assignedMembers.isBlank()) {
+            return Collections.emptyList();
+        }
+        return Arrays.stream(assignedMembers.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toList());
+    }
+
+    public boolean hasAssignedMember(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        if (associatedEmail != null && associatedEmail.toLowerCase(Locale.ROOT).contains(q)) {
+            return true;
+        }
+        return getAssignedMemberList().stream()
+                .anyMatch(m -> m.toLowerCase(Locale.ROOT).contains(q));
+    }
+
+    public boolean removeAssignedMember(String memberEmailOrName) {
+        if (memberEmailOrName == null || memberEmailOrName.isBlank()) {
+            return false;
+        }
+        String target = memberEmailOrName.trim().toLowerCase(Locale.ROOT);
+        List<String> current = new ArrayList<>(getAssignedMemberList());
+        boolean removed = current.removeIf(m -> m.toLowerCase(Locale.ROOT).contains(target));
+        if (removed) {
+            this.assignedMembers = String.join(", ", current);
+            if (this.licenseUsedSeats > 0) {
+                this.licenseUsedSeats = Math.max(current.size(), this.licenseUsedSeats - 1);
+            }
+        }
+        return removed;
+    }
+
     public void scheduleCancellationPlan(LocalDate plannedDate, int reminderDaysBefore, String reason) {
         this.cancellationPlanned = true;
         this.plannedCancellationDate = plannedDate;
@@ -166,11 +228,13 @@ public abstract class Subscription extends FinancialRecord implements Billable {
         if (other == null) return;
         this.setWorkspaceId(other.getWorkspaceId());
         this.setDepartment(other.getDepartment());
+        this.setPaymentMethod(other.getPaymentMethod());
         this.setCancellationPlanned(other.isCancellationPlanned());
         this.setPlannedCancellationDate(other.getPlannedCancellationDate());
         this.setCancellationReason(other.getCancellationReason());
         this.setReminderDaysBefore(other.getReminderDaysBefore());
         this.setLicenseTotalSeats(other.getLicenseTotalSeats());
         this.setLicenseUsedSeats(other.getLicenseUsedSeats());
+        this.setAssignedMembers(other.getAssignedMembers());
     }
 }

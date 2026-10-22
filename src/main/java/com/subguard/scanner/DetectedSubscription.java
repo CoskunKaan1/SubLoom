@@ -1,6 +1,7 @@
 package com.subguard.scanner;
 
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 import com.subguard.pattern.factory.FinancialRecordFactory;
 
 import java.math.BigDecimal;

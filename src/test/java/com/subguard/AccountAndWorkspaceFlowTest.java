@@ -1,6 +1,7 @@
 package com.subguard;
 
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 import com.subguard.pattern.factory.FinancialRecordFactory;
 import com.subguard.pattern.singleton.AppConfigManager;
 import com.subguard.pattern.strategy.FixedExchangeRateProvider;
@@ -266,13 +267,18 @@ class AccountAndWorkspaceFlowTest {
                 assertNotNull(BillingCycle.MONTHLY.toString());
                 assertNotNull(Currency.USD.getDescription());
                 assertNotNull(com.subguard.util.I18n.trEn("Abonelik Ekle", "Add Subscription"));
+                assertNotNull(LegalContractService.getTermsOfUse().title());
+                assertFalse(LegalContractService.getTermsOfUse().title().isBlank());
             }
 
             config.setLanguageCode("de");
-            assertEquals("Neues Abo hinzufügen", com.subguard.util.I18n.trEn("Abonelik Ekle", "Add Subscription"));
+            assertEquals("Neues Abo hinzufügen", com.subguard.util.I18n.trEn("Yeni Abonelik Ekle", "Add Subscription"));
+            assertEquals("Nutzungsbedingungen und Softwarelizenzvertrag", LegalContractService.getTermsOfUse().title());
+            assertEquals("Plan speichern", com.subguard.util.I18n.trEn("Planı Kaydet", "Save Plan"));
 
             config.setLanguageCode("ru");
             assertEquals("Добавить подписку", com.subguard.util.I18n.trEn("Abonelik Ekle", "Add Subscription"));
+            assertEquals("Условия использования и лицензионное соглашение", LegalContractService.getTermsOfUse().title());
 
             config.setThemeMode("LIGHT");
             assertEquals("LIGHT", config.getThemeMode());

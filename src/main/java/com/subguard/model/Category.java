@@ -1,8 +1,7 @@
 package com.subguard.model;
 
 import com.subguard.util.I18n;
-
-import java.awt.Color;
+import javafx.scene.paint.Color;
 
 /**
  * Harcama ve abonelik kategorilerini ve grafik renklerini temsil eden Enum sınıfı.
@@ -11,31 +10,31 @@ public enum Category {
     STREAMING(
             "Dijital Yayın & Medya", "Streaming & Media",
             "Streaming & Medien", "Streaming & Médias", "Streaming y Medios", "Стриминг и медиа",
-            new Color(239, 68, 68)),
+            Color.rgb(239, 68, 68)),
     SOFTWARE(
             "Yazılım & Geliştirme", "Software & SaaS",
             "Software & SaaS", "Logiciels & SaaS", "Software y SaaS", "ПО и разработка",
-            new Color(59, 130, 246)),
+            Color.rgb(59, 130, 246)),
     CLOUD(
             "Bulut Depolama", "Cloud Storage",
             "Cloud-Speicher", "Stockage Cloud", "Almacenamiento en la Nube", "Облачное хранилище",
-            new Color(16, 185, 129)),
+            Color.rgb(16, 185, 129)),
     GAMING(
             "Oyun & Eğlence", "Gaming & Entertainment",
             "Gaming & Unterhaltung", "Jeux & Divertissement", "Juegos y Entretenimiento", "Игры и развлечения",
-            new Color(139, 92, 246)),
+            Color.rgb(139, 92, 246)),
     EDUCATION(
             "Eğitim & Akademik", "Education & Training",
             "Bildung & Training", "Éducation & Formation", "Educación y Formación", "Образование",
-            new Color(245, 158, 11)),
+            Color.rgb(245, 158, 11)),
     UTILITY(
             "Fatura & İletişim", "Utilities & Telecom",
             "Nebenkosten & Telekom", "Services & Télécoms", "Servicios y Telecom", "Связь и услуги",
-            new Color(6, 182, 212)),
+            Color.rgb(6, 182, 212)),
     OTHER(
             "Diğer", "Other",
             "Sonstiges", "Autre", "Otros", "Другое",
-            new Color(156, 163, 175));
+            Color.rgb(156, 163, 175));
 
     private final String trName;
     private final String enName;

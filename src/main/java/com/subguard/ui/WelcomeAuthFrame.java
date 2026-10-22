@@ -12,12 +12,13 @@ import com.subguard.util.I18n;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 import java.util.ArrayList;
@@ -139,14 +140,23 @@ public class WelcomeAuthFrame {
         stage = new Stage();
         activeWelcomeStage = stage;
         stage.setTitle("SubLoom — " + I18n.trEn("Oturum Açın", "Sign In"));
-        stage.setMinWidth(900);
-        stage.setMinHeight(640);
+        stage.setMinWidth(760);
+        stage.setMinHeight(540);
         stage.setMaximized(false);
 
         rootPane = new BorderPane();
         contentHolder = new StackPane();
 
-        Scene scene = new Scene(rootPane, 1060, 700);
+        ScrollPane mainScroll = new ScrollPane(contentHolder);
+        mainScroll.setFitToWidth(true);
+        mainScroll.setFitToHeight(true);
+        mainScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        rootPane.setCenter(mainScroll);
+
+        Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
+        double w = Math.min(1040, Math.max(760, bounds.getWidth() * 0.82));
+        double h = Math.min(700, Math.max(540, bounds.getHeight() * 0.85));
+        Scene scene = new Scene(rootPane, w, h);
         ThemePalette.applyFxTheme(scene);
         stage.setScene(scene);
         stage.centerOnScreen();
@@ -161,7 +171,6 @@ public class WelcomeAuthFrame {
         }
 
         rootPane.setTop(createTopBar());
-        rootPane.setCenter(contentHolder);
 
         if (openWizardDirectly) {
             showWizardStep1(true);
@@ -176,7 +185,6 @@ public class WelcomeAuthFrame {
         bar.setPadding(new Insets(14, 28, 14, 28));
         bar.setAlignment(Pos.CENTER_LEFT);
 
-        // Sol: SubLoom Logo + Rozet
         HBox brandBox = new HBox(10);
         brandBox.setAlignment(Pos.CENTER_LEFT);
 
@@ -195,7 +203,6 @@ public class WelcomeAuthFrame {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        // Sağ: Çok Dilli Seçici (6 Dil) ve Tema Değiştirici
         HBox rightActions = new HBox(10);
         rightActions.setAlignment(Pos.CENTER_RIGHT);
 
@@ -235,16 +242,11 @@ public class WelcomeAuthFrame {
         return bar;
     }
 
-    // =========================================================================
-    // 1. UBUNTU (GDM) TARZI HESAP SEÇİCİ VE TIKLAYINCA ŞİFRE SORAN GİRİŞ EKRANI
-    // =========================================================================
-
     private void showUbuntuAccountChooser(boolean animateBack) {
-        VBox outer = new VBox(22);
+        VBox outer = new VBox(20);
         outer.setAlignment(Pos.CENTER);
-        outer.setPadding(new Insets(32, 24, 32, 24));
+        outer.setPadding(new Insets(24, 24, 24, 24));
 
-        // Üst Karşılama Başlığı
         VBox headerBox = new VBox(6);
         headerBox.setAlignment(Pos.CENTER);
 
@@ -263,10 +265,10 @@ public class WelcomeAuthFrame {
                 "Click your account to sign in, or create a new profile below."
         ));
         subtitle.getStyleClass().add("sg-subtitle");
+        subtitle.setWrapText(true);
 
         headerBox.getChildren().addAll(heroIcon, title, subtitle);
 
-        // Hesap Kartları + Yeni Hesap Oluştur Widget Konteyneri
         VBox cardsColumn = new VBox(10);
         cardsColumn.setAlignment(Pos.CENTER);
         cardsColumn.setMaxWidth(WIDGET_WIDTH);
@@ -282,7 +284,6 @@ public class WelcomeAuthFrame {
             cardsColumn.getChildren().add(accountCard);
         }
 
-        // Açık hesapların hemen altında aynı boyutta "+ Yeni Hesap Oluştur" Widget'ı
         HBox createAccountWidget = createNewAccountWidgetCard();
         cardsColumn.getChildren().add(createAccountWidget);
 
@@ -328,11 +329,6 @@ public class WelcomeAuthFrame {
         }
     }
 
-    /**
-     * Ubuntu (GDM) tarzı tekil kullanıcı widget kartı.
-     * Üzerine tıklanınca şifre giriş alanı kartın içinde akıcı bir animasyonla açılır.
-     * Ayrıca doğrudan kart üzerinden hesap kaldırma imkanı sunar.
-     */
     private VBox createUbuntuAccountWidget(UserAccount account,
                                            List<Runnable> collapseOthersCallbacks,
                                            boolean startExpanded) {
@@ -342,15 +338,13 @@ public class WelcomeAuthFrame {
         card.setMaxWidth(WIDGET_WIDTH);
         card.setPadding(new Insets(14, 18, 14, 18));
 
-        // Üst Satır: Avatar + İsim/E-posta + Hesap Türü Rozeti + Hesabı Kaldır Butonu
         HBox topRow = new HBox(12);
         topRow.setAlignment(Pos.CENTER_LEFT);
         topRow.setMinHeight(46);
 
         boolean isCompany = account.isCompanyAccount();
-        java.awt.Color accentAwt = isCompany ? ThemePalette.purple() : ThemePalette.primary();
+        Color accentAwt = isCompany ? ThemePalette.purple() : ThemePalette.primary();
 
-        // Baş harf Avatarı
         StackPane avatar = new StackPane();
         avatar.setPrefSize(44, 44);
         avatar.setMinSize(44, 44);
@@ -386,7 +380,6 @@ public class WelcomeAuthFrame {
         Node lockOrArrowIcon = FxIcons.chevronRight(16, ThemePalette.fxTextMuted());
         topRow.getChildren().addAll(avatar, infoBox, typeBadge, lockOrArrowIcon);
 
-        // Alt Satır (Tıklanınca Açılan Şifre Kutusu)
         VBox unlockBox = new VBox(10);
         unlockBox.setPadding(new Insets(14, 0, 2, 0));
         unlockBox.setVisible(startExpanded);
@@ -504,10 +497,6 @@ public class WelcomeAuthFrame {
         return card;
     }
 
-    /**
-     * Kayıtlı hesapların hemen altında aynı boyutta yer alan "+ Yeni Hesap Oluştur" widget kartı.
-     * Üzerine tıklanınca 3 adımlı Hesap Oluşturma Sihirbazına yönlendirir.
-     */
     private HBox createNewAccountWidgetCard() {
         HBox card = new HBox(14);
         card.getStyleClass().add("sg-card-interactive");
@@ -517,7 +506,7 @@ public class WelcomeAuthFrame {
         card.setPadding(new Insets(14, 18, 14, 18));
         card.setAlignment(Pos.CENTER_LEFT);
 
-        java.awt.Color emeraldAwt = ThemePalette.success();
+        Color emeraldAwt = ThemePalette.success();
         StackPane plusAvatar = new StackPane(FxIcons.plus(20, ThemePalette.fxSuccess()));
         plusAvatar.setPrefSize(44, 44);
         plusAvatar.setMinSize(44, 44);
@@ -536,6 +525,7 @@ public class WelcomeAuthFrame {
                 "Set up a new profile for personal use or company management"
         ));
         lblSub.getStyleClass().add("sg-muted");
+        lblSub.setWrapText(true);
         textCol.getChildren().addAll(lblTitle, lblSub);
         HBox.setHgrow(textCol, Priority.ALWAYS);
 
@@ -556,17 +546,12 @@ public class WelcomeAuthFrame {
         return ("" + parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
     }
 
-    // =========================================================================
-    // 2. HESAP OLUŞTURMA SİHİRBAZI — ADIM 1: HESAP TÜRÜ SEÇİMİ
-    // =========================================================================
-
     private void showWizardStep1(boolean forward) {
-        VBox container = new VBox(22);
+        VBox container = new VBox(18);
         container.setAlignment(Pos.CENTER);
-        container.setPadding(new Insets(24, 36, 28, 36));
+        container.setPadding(new Insets(20, 28, 24, 28));
         container.setMaxWidth(860);
 
-        // Üst Sihirbaz Navigasyon Barı
         HBox topNav = new HBox(12);
         topNav.setAlignment(Pos.CENTER_LEFT);
 
@@ -593,10 +578,10 @@ public class WelcomeAuthFrame {
                 "Choose the plan that fits your needs. You can switch between accounts anytime."
         ));
         sub.getStyleClass().add("sg-subtitle");
+        sub.setWrapText(true);
         headerBox.getChildren().addAll(title, sub);
 
-        // İki Seçim Kartı: Bireysel Kullanım vs Şirket Yönetimi
-        HBox cardsRow = new HBox(20);
+        HBox cardsRow = new HBox(18);
         cardsRow.setAlignment(Pos.CENTER);
 
         VBox personalCard = createPlanChoiceCard(
@@ -649,11 +634,11 @@ public class WelcomeAuthFrame {
                                       String descText,
                                       String[] bullets,
                                       String ctaText,
-                                      java.awt.Color accent,
+                                      Color accent,
                                       Node iconNode) {
-        VBox card = new VBox(14);
+        VBox card = new VBox(12);
         card.getStyleClass().add("sg-card-interactive");
-        card.setPadding(new Insets(22, 24, 22, 24));
+        card.setPadding(new Insets(18, 20, 18, 20));
         card.setMaxWidth(400);
 
         HBox topRow = new HBox(12);
@@ -671,10 +656,10 @@ public class WelcomeAuthFrame {
         Label lblDesc = new Label(descText);
         lblDesc.getStyleClass().add("sg-subtitle");
         lblDesc.setWrapText(true);
-        lblDesc.setMinHeight(40);
+        lblDesc.setMinHeight(36);
 
-        VBox bulletBox = new VBox(8);
-        bulletBox.setPadding(new Insets(6, 0, 8, 0));
+        VBox bulletBox = new VBox(6);
+        bulletBox.setPadding(new Insets(4, 0, 6, 0));
         for (String b : bullets) {
             HBox bRow = new HBox(8);
             bRow.setAlignment(Pos.CENTER_LEFT);
@@ -708,14 +693,10 @@ public class WelcomeAuthFrame {
         return card;
     }
 
-    // =========================================================================
-    // 3. HESAP OLUŞTURMA SİHİRBAZI — ADIM 2: HESAP BİLGİLERİ
-    // =========================================================================
-
     private void showWizardStep2(boolean forward) {
-        VBox outer = new VBox(18);
+        VBox outer = new VBox(16);
         outer.setAlignment(Pos.CENTER);
-        outer.setPadding(new Insets(24, 32, 24, 32));
+        outer.setPadding(new Insets(20, 28, 20, 28));
         outer.setMaxWidth(600);
 
         HBox topNav = new HBox(12);
@@ -738,7 +719,7 @@ public class WelcomeAuthFrame {
 
         VBox formCard = new VBox(14);
         formCard.getStyleClass().add("sg-card");
-        formCard.setPadding(new Insets(24, 28, 24, 28));
+        formCard.setPadding(new Insets(22, 24, 22, 24));
 
         Label formTitle = new Label(isCompany
                 ? I18n.trEn("Şirket Çalışma Alanı Oluştur", "Create Company Workspace")
@@ -863,14 +844,10 @@ public class WelcomeAuthFrame {
         step2ErrorLabel.setManaged(true);
     }
 
-    // =========================================================================
-    // 4. HESAP OLUŞTURMA SİHİRBAZI — ADIM 3: SÖZLEŞMELER VE KAYIT TAMAMLAMA
-    // =========================================================================
-
     private void showWizardStep3() {
         VBox outer = new VBox(16);
         outer.setAlignment(Pos.CENTER);
-        outer.setPadding(new Insets(20, 32, 24, 32));
+        outer.setPadding(new Insets(18, 28, 22, 28));
         outer.setMaxWidth(680);
 
         HBox topNav = new HBox(12);
@@ -890,7 +867,7 @@ public class WelcomeAuthFrame {
 
         VBox card = new VBox(14);
         card.getStyleClass().add("sg-card");
-        card.setPadding(new Insets(22, 26, 22, 26));
+        card.setPadding(new Insets(20, 24, 20, 24));
 
         Label title = new Label(I18n.trEn("Kullanım Koşulları ve Gizlilik Onayı", "Terms of Use & Privacy Consent"));
         title.getStyleClass().add("sg-title-lg");
@@ -948,6 +925,7 @@ public class WelcomeAuthFrame {
         checkBox.setText(doc.title() + (doc.mandatory()
                 ? I18n.trEn(" (Zorunlu)", " (Mandatory)")
                 : I18n.trEn(" (İsteğe Bağlı)", " (Optional)")));
+        checkBox.setWrapText(true);
         checkBox.setStyle("-fx-font-weight: bold;");
         checkBox.selectedProperty().addListener((obs, oldV, newV) -> updateCreateButtonState());
 
@@ -960,6 +938,7 @@ public class WelcomeAuthFrame {
 
         Button readBtn = new Button(I18n.trEn("Metni Oku", "Read Full Text"));
         readBtn.getStyleClass().add("btn-tinted-primary");
+        readBtn.setMinWidth(Region.USE_PREF_SIZE);
         FxAnimations.attachButtonMicroInteraction(readBtn);
         readBtn.setOnAction(e -> ContractViewerDialog.showFx(stage, doc, null, () -> {
             checkBox.setSelected(true);

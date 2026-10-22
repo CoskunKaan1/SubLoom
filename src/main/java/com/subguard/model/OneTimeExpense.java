@@ -30,11 +30,17 @@ public class OneTimeExpense extends FinancialRecord {
     }
 
     @Override
-    public BigDecimal calculateMonthlyCostInTRY(ExchangeRateProvider rateProvider) {
+    public BigDecimal calculateMonthlyCost(ExchangeRateProvider rateProvider, Currency targetCurrency) {
         if (YearMonth.from(purchaseDate).equals(YearMonth.now())) {
-            return rateProvider.convertToTRY(getBaseAmount(), getCurrency());
+            Currency target = targetCurrency == null ? Currency.TRY : targetCurrency;
+            return rateProvider.convert(getBaseAmount(), getCurrency(), target);
         }
         return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    @Override
+    public BigDecimal calculateMonthlyCostInTRY(ExchangeRateProvider rateProvider) {
+        return calculateMonthlyCost(rateProvider, Currency.TRY);
     }
 
     public LocalDate getPurchaseDate() {

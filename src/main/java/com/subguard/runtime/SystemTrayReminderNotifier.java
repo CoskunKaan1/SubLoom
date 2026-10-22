@@ -1,6 +1,7 @@
 package com.subguard.runtime;
 
 import com.subguard.service.ReminderService.Reminder;
+import com.subguard.util.I18n;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -24,15 +25,19 @@ public final class SystemTrayReminderNotifier implements Predicate<Reminder>, Au
                 graphics.setColor(new Color(50, 110, 220));
                 graphics.fillRoundRect(1, 1, 14, 14, 6, 6);
                 graphics.dispose();
-                icon = new TrayIcon(image, "SubGuard");
+                icon = new TrayIcon(image, "SubLoom");
                 icon.setImageAutoSize(true);
                 SystemTray.getSystemTray().add(icon);
             }
             boolean cancellation = "cancellation".equals(reminder.kind());
-            icon.displayMessage(cancellation ? "SubGuard • İptal Hatırlatıcısı" : "SubGuard • Ödeme Hatırlatıcısı",
-                    reminder.title() + " — " + reminder.targetDate()
-                            + (cancellation ? "\nİptal işlemini sağlayıcı üzerinden tamamlayın." : ""),
-                    TrayIcon.MessageType.INFO);
+            String title = cancellation
+                    ? I18n.trEn("SubLoom • İptal Hatırlatıcısı", "SubLoom • Cancellation Reminder")
+                    : I18n.trEn("SubLoom • Ödeme Hatırlatıcısı", "SubLoom • Payment Reminder");
+            String body = reminder.title() + " — " + I18n.formatDate(reminder.targetDate())
+                    + (cancellation
+                    ? "\n" + I18n.trEn("İptal işlemini sağlayıcı üzerinden tamamlayın.", "Complete cancellation on the provider's page.")
+                    : "");
+            icon.displayMessage(title, body, TrayIcon.MessageType.INFO);
             return true;
         } catch (AWTException | RuntimeException e) {
             if (icon != null) SystemTray.getSystemTray().remove(icon);

@@ -44,17 +44,24 @@ public class AnnualSubscription extends Subscription {
     }
 
     public BigDecimal getEffectiveAnnualAmount() {
-        BigDecimal discountFactor = HUNDRED.subtract(discountPercent).divide(HUNDRED, 4, RoundingMode.HALF_UP);
-        return getBaseAmount().multiply(discountFactor).setScale(2, RoundingMode.HALF_UP);
+        return getBaseAmount()
+                .multiply(HUNDRED.subtract(discountPercent))
+                .divide(HUNDRED, 2, RoundingMode.HALF_UP);
+    }
+
+    @Override
+    public BigDecimal calculateMonthlyCost(ExchangeRateProvider rateProvider, Currency targetCurrency) {
+        if (!isActive()) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        Currency target = targetCurrency == null ? Currency.TRY : targetCurrency;
+        BigDecimal totalAnnualInTarget = rateProvider.convert(getEffectiveAnnualAmount(), getCurrency(), target);
+        return totalAnnualInTarget.divide(MONTHS_IN_YEAR, 2, RoundingMode.HALF_UP);
     }
 
     @Override
     public BigDecimal calculateMonthlyCostInTRY(ExchangeRateProvider rateProvider) {
-        if (!isActive()) {
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        }
-        BigDecimal totalAnnualInTRY = rateProvider.convertToTRY(getEffectiveAnnualAmount(), getCurrency());
-        return totalAnnualInTRY.divide(MONTHS_IN_YEAR, 2, RoundingMode.HALF_UP);
+        return calculateMonthlyCost(rateProvider, Currency.TRY);
     }
 
     @Override

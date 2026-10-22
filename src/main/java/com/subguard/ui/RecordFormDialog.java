@@ -1,6 +1,7 @@
 package com.subguard.ui;
 
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 import com.subguard.pattern.factory.FinancialRecordFactory;
 import com.subguard.service.ServiceTemplateCatalog;
 import com.subguard.util.I18n;
@@ -46,8 +47,8 @@ public class RecordFormDialog {
         stage.setTitle("SubLoom — " + (existingRecord == null
                 ? I18n.trEn("Yeni Abonelik Ekle", "Add Subscription")
                 : I18n.trEn("Aboneliği Düzenle", "Edit Subscription")));
-        stage.setMinWidth(620);
-        stage.setMinHeight(540);
+        stage.setMinWidth(520);
+        stage.setMinHeight(460);
 
         // Form Kontrolleri
         java.util.List<ServicePreset> availablePresets = ServiceTemplateCatalog.getPresetsForAccountType(accType);
@@ -96,10 +97,22 @@ public class RecordFormDialog {
         CheckBox chkActive = new CheckBox(I18n.trEn("Abonelik aktif olarak takip edilsin", "Subscription is active"));
         chkActive.setSelected(true);
 
+        ComboBox<String> cmbPaymentMethod = new ComboBox<>();
+        cmbPaymentMethod.getItems().addAll(
+                "Kredi Kartı", "Sanal Kart", "Kurumsal Ticari Kart",
+                "Banka / Otomatik Ödeme", "App Store / Google Play"
+        );
+        cmbPaymentMethod.setEditable(true);
+        cmbPaymentMethod.setValue(isCompany ? "Kurumsal Ticari Kart" : "Kredi Kartı");
+        cmbPaymentMethod.setMaxWidth(Double.MAX_VALUE);
+
+        TextField txtAssignedMembers = new TextField();
+        txtAssignedMembers.setPromptText("ahmet@sirket.com, ayse@sirket.com");
+
         ComboBox<String> cmbDept = new ComboBox<>();
-        cmbDept.getItems().addAll("Genel", "Mühendislik", "Tasarım", "Pazarlama", "Finans", "Operasyon", "İK & İdari");
+        cmbDept.getItems().addAll(ServiceTemplateCatalog.CORPORATE_DEPARTMENTS);
         cmbDept.setEditable(true);
-        cmbDept.setValue("Genel");
+        cmbDept.setValue(isCompany ? "Mühendislik" : "Genel");
         cmbDept.setMaxWidth(Double.MAX_VALUE);
 
         Spinner<Integer> spnTotalSeats = new Spinner<>(1, 10000, 1);
@@ -116,14 +129,20 @@ public class RecordFormDialog {
             txtAmount.setText(existingRecord.getBaseAmount().toPlainString());
             cmbCurrency.setValue(existingRecord.getCurrency());
             cmbCategory.setValue(existingRecord.getCategory());
+            if (existingRecord.getDepartment() != null && !existingRecord.getDepartment().isBlank()) {
+                cmbDept.setValue(existingRecord.getDepartment());
+            }
+            if (existingRecord.getPaymentMethod() != null && !existingRecord.getPaymentMethod().isBlank()) {
+                cmbPaymentMethod.setValue(existingRecord.getPaymentMethod());
+            }
             if (existingRecord instanceof Subscription sub) {
                 cmbCycle.setValue(sub.getBillingCycle());
                 datePicker.setValue(sub.getBillingStartDate());
                 txtEmail.setText(sub.getAssociatedEmail());
                 chkActive.setSelected(sub.isActive());
-                cmbDept.setValue(sub.getDepartment());
                 spnTotalSeats.getValueFactory().setValue(Math.max(1, sub.getLicenseTotalSeats()));
                 spnUsedSeats.getValueFactory().setValue(Math.max(0, sub.getLicenseUsedSeats()));
+                txtAssignedMembers.setText(sub.getAssignedMembers());
                 if (sub instanceof AnnualSubscription annual) {
                     txtDiscount.setText(annual.getDiscountPercent().toPlainString());
                 }
@@ -151,6 +170,9 @@ public class RecordFormDialog {
             txtAmount.setText(preset.getDefaultAmount().toPlainString());
             cmbCurrency.setValue(preset.getCurrency());
             cmbCategory.setValue(preset.getCategory());
+            if (isCompany) {
+                cmbDept.setValue(ServiceTemplateCatalog.suggestDepartmentForService(preset.getFullTitle(), preset.getCategory()));
+            }
             if (cmbCycle.getItems().contains(preset.getCycle())) {
                 cmbCycle.setValue(preset.getCycle());
             }
@@ -197,9 +219,13 @@ public class RecordFormDialog {
         headerCard.getChildren().addAll(topRow, stepProgress);
 
         StackPane stepHolder = new StackPane();
-        VBox.setVgrow(stepHolder, Priority.ALWAYS);
+        ScrollPane stepScroll = new ScrollPane(stepHolder);
+        stepScroll.setFitToWidth(true);
+        stepScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        VBox.setVgrow(stepScroll, Priority.ALWAYS);
 
         Label lblError = new Label();
+        lblError.setWrapText(true);
         lblError.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + "; -fx-font-weight: bold; -fx-font-size: 12px;");
         lblError.setVisible(false);
         lblError.setManaged(false);
@@ -215,7 +241,6 @@ public class RecordFormDialog {
                 : I18n.trEn("Popüler Servisler (Tek Tıkla Doldur):", "Popular Services (One-Click Fill):"));
         lblQuickPick.getStyleClass().add("sg-muted");
 
-        // Her markadan en popüler 1 şablonu seçerek 8 farklı servis çipi göster
         java.util.List<ServicePreset> distinctBrandChips = new java.util.ArrayList<>();
         java.util.Set<String> seenBrands = new java.util.HashSet<>();
         for (ServicePreset p : availablePresets) {
@@ -226,7 +251,10 @@ public class RecordFormDialog {
         }
 
         for (ServicePreset preset : distinctBrandChips) {
-            Button chip = new Button(preset.getServiceName());
+            Button chip = new Button(
+                    preset.getServiceName(),
+                    FxIcons.createServiceBrandAvatar(preset.getServiceName(), 18, ThemePalette.fxCategoryColor(preset.getCategory()))
+            );
             chip.setUserData(preset.getFullTitle());
             chip.getStyleClass().add("btn-secondary");
             chip.setStyle("-fx-padding: 5 12 5 12; -fx-font-size: 11.5px;");
@@ -257,6 +285,11 @@ public class RecordFormDialog {
                 createFieldBlock(I18n.trEn("Abonelik / Servis Adı *", "Subscription / Service Name *"), txtTitle),
                 createFieldBlock(I18n.trEn("Kategori *", "Category *"), cmbCategory)
         );
+        if (isCompany) {
+            step1Pane.getChildren().add(
+                    createFieldBlock(I18n.trEn("Departman / Ekip *", "Department / Team *"), cmbDept)
+            );
+        }
 
         // Adım 2 Görünümü: Tutar ve Ödeme Periyodu
         VBox step2Pane = new VBox(14);
@@ -267,7 +300,7 @@ public class RecordFormDialog {
         VBox amtBox = createFieldBlock(I18n.trEn("Tutar *", "Amount *"), txtAmount);
         VBox curBox = createFieldBlock(I18n.trEn("Para Birimi *", "Currency *"), cmbCurrency);
         HBox.setHgrow(amtBox, Priority.ALWAYS);
-        curBox.setMinWidth(140);
+        curBox.setMinWidth(130);
         amountRow.getChildren().addAll(amtBox, curBox);
 
         VBox discountBlock = createFieldBlock(
@@ -295,6 +328,7 @@ public class RecordFormDialog {
 
         step3Pane.getChildren().addAll(
                 createFieldBlock(I18n.trEn("Başlangıç / Son Ödeme Tarihi *", "Start / Billing Date *"), datePicker),
+                createFieldBlock(I18n.trEn("Ödeme Yöntemi / Kart Bilgisi", "Payment Method / Card"), cmbPaymentMethod),
                 createFieldBlock(I18n.trEn("Bağlı E-posta veya Sağlayıcı Notu", "Associated Email or Vendor Note"), txtEmail),
                 chkActive
         );
@@ -309,8 +343,8 @@ public class RecordFormDialog {
 
             step3Pane.getChildren().addAll(
                     new Separator(),
-                    createFieldBlock(I18n.trEn("Departman / Ekip", "Department / Team"), cmbDept),
-                    seatsRow
+                    seatsRow,
+                    createFieldBlock(I18n.trEn("Atanan Çalışan E-postaları (Offboarding Takibi)", "Assigned Employee Emails (Offboarding)"), txtAssignedMembers)
             );
         }
 
@@ -368,7 +402,7 @@ public class RecordFormDialog {
             if (isCompany) {
                 String deptVal = cmbDept.getEditor().getText() != null && !cmbDept.getEditor().getText().isBlank()
                         ? cmbDept.getEditor().getText().trim()
-                        : "Genel";
+                        : (cmbDept.getValue() != null && !cmbDept.getValue().isBlank() ? cmbDept.getValue().trim() : "Genel");
                 infoCard.getChildren().addAll(
                         createSummaryLine(I18n.trEn("Departman", "Department"), deptVal),
                         createSummaryLine(I18n.trEn("Lisans Koltuk", "License Seats"), spnUsedSeats.getValue() + " / " + spnTotalSeats.getValue())
@@ -450,22 +484,38 @@ public class RecordFormDialog {
                     }
                 }
 
+                String selectedDept = cmbDept.getEditor().getText();
+                if (selectedDept == null || selectedDept.isBlank()) {
+                    selectedDept = cmbDept.getValue();
+                }
+
+                String selectedMethod = cmbPaymentMethod.getEditor().getText();
+                if (selectedMethod == null || selectedMethod.isBlank()) {
+                    selectedMethod = cmbPaymentMethod.getValue();
+                }
+
                 if (created instanceof Subscription sub) {
                     if (existingRecord instanceof Subscription oldSub) {
                         sub.copyExtendedMetadataFrom(oldSub);
                     }
+                    sub.setPaymentMethod(selectedMethod);
                     if (isCompany) {
-                        String dept = cmbDept.getEditor().getText();
-                        sub.setDepartment(dept == null || dept.isBlank() ? "Genel" : dept.trim());
+                        sub.setDepartment(selectedDept == null || selectedDept.isBlank() ? "Genel" : selectedDept.trim());
                         int tot = spnTotalSeats.getValue();
                         int used = Math.min(tot, spnUsedSeats.getValue());
                         sub.setLicenseTotalSeats(tot);
                         sub.setLicenseUsedSeats(used);
+                        sub.setAssignedMembers(txtAssignedMembers.getText());
                     } else {
                         sub.setDepartment("Kişisel");
                         sub.setLicenseTotalSeats(1);
                         sub.setLicenseUsedSeats(1);
                     }
+                } else {
+                    created.setPaymentMethod(selectedMethod);
+                    created.setDepartment(isCompany
+                            ? (selectedDept == null || selectedDept.isBlank() ? "Genel" : selectedDept.trim())
+                            : "Kişisel");
                 }
 
                 resultRef.set(created);
@@ -569,13 +619,13 @@ public class RecordFormDialog {
             }
         });
 
-        VBox root = new VBox(14, headerCard, stepHolder, lblError, footer);
+        VBox root = new VBox(14, headerCard, stepScroll, lblError, footer);
         root.getStyleClass().add("root-pane");
         root.setPadding(new Insets(18, 22, 18, 22));
 
         updateStepView.run();
 
-        Scene scene = new Scene(root, 640, 560);
+        Scene scene = new Scene(root, 620, 540);
         ThemePalette.applyFxTheme(scene);
         stage.setScene(scene);
         stage.showAndWait();

@@ -1,6 +1,7 @@
 package com.subguard.pattern.factory;
 
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

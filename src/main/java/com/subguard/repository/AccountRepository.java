@@ -20,8 +20,7 @@ import java.util.*;
 /**
  * Kullanıcı hesaplarını (Kişisel ve Şirket çalışma alanlarını) ve sözleşme onay kayıtlarını
  * SQLite veritabanında atomik ve güvenli biçimde yöneten Repository sınıfı.
- * Eski sürümden kalan veriler varsa veri kaybını önlemek için otomatik Şirket çalışma alanı
- * migration'ı gerçekleştirir.
+ * DatabaseMigrationManager üzerinden deterministik şema kurulumu yapar.
  */
 public class AccountRepository {
 
@@ -38,60 +37,25 @@ public class AccountRepository {
     }
 
     public AccountRepository(Path dbFilePath) {
-        this.jdbcUrl = "jdbc:sqlite:" + dbFilePath.toAbsolutePath();
-        this.appDataDir = dbFilePath.toAbsolutePath().getParent();
+        Path normalized = Objects.requireNonNull(dbFilePath, "Veritabanı yolu boş olamaz").toAbsolutePath().normalize();
+        this.jdbcUrl = "jdbc:sqlite:" + normalized;
+        this.appDataDir = normalized.getParent();
         initializeTablesAndMigrate();
     }
 
     private void initializeTablesAndMigrate() {
         try {
-            Class.forName("org.sqlite.JDBC");
-            try (Connection conn = DriverManager.getConnection(jdbcUrl);
-                 Statement stmt = conn.createStatement()) {
-                stmt.execute("""
-                        CREATE TABLE IF NOT EXISTS user_accounts (
-                            id TEXT PRIMARY KEY,
-                            account_type TEXT NOT NULL,
-                            display_name TEXT NOT NULL,
-                            email TEXT NOT NULL,
-                            workspace_name TEXT NOT NULL,
-                            password_hash TEXT NOT NULL,
-                            password_salt TEXT NOT NULL,
-                            default_currency TEXT NOT NULL,
-                            time_zone TEXT NOT NULL,
-                            tutorial_completed INTEGER NOT NULL DEFAULT 0,
-                            created_at TEXT NOT NULL
-                        )
-                        """);
-
-                stmt.execute("""
-                        CREATE TABLE IF NOT EXISTS agreement_acceptances (
-                            id TEXT PRIMARY KEY,
-                            account_id TEXT NOT NULL,
-                            contract_code TEXT NOT NULL,
-                            contract_title TEXT NOT NULL,
-                            contract_version TEXT NOT NULL,
-                            accepted_at TEXT NOT NULL,
-                            mandatory INTEGER NOT NULL,
-                            accepted INTEGER NOT NULL
-                        )
-                        """);
-                sqliteAvailable = true;
-            }
+            new DatabaseMigrationManager(jdbcUrl).migrate();
+            sqliteAvailable = true;
             migrateLegacyRecordsIfNeeded();
-        } catch (ClassNotFoundException | SQLException ex) {
+        } catch (RuntimeException ex) {
             sqliteAvailable = false;
         }
     }
 
-    /**
-     * Eski sürümden kalan veriler mevcutsa ve henüz hiç hesap oluşturulmamışsa,
-     * mevcut deneyimi ve şirket özelliklerini kaybetmemek adına varsayılan bir Şirket Yönetimi
-     * çalışma alanı oluşturur ve eski kayıtları bu çalışma alanına bağlar.
-     */
     private void migrateLegacyRecordsIfNeeded() {
         if (!sqliteAvailable) return;
-        try (Connection conn = DriverManager.getConnection(jdbcUrl);
+        try (Connection conn = DatabaseMigrationManager.openConnection(jdbcUrl);
              Statement stmt = conn.createStatement()) {
 
             int accountCount = 0;
@@ -142,10 +106,6 @@ public class AccountRepository {
         }
     }
 
-    /**
-     * Hesap oluşturma ve zorunlu sözleşme onaylarını tek bir atomik işlemde (transaction) doğrular ve kaydeder.
-     * Zorunlu sözleşmelerden herhangi biri onaylanmamışsa hesap oluşturmayı engeller.
-     */
     public UserAccount registerAccountWithAgreements(UserAccount account, List<AgreementAcceptance> acceptances) {
         Objects.requireNonNull(account, "Hesap bilgisi boş olamaz");
         if (account.getDisplayName() == null || account.getDisplayName().isBlank()) {
@@ -159,7 +119,6 @@ public class AccountRepository {
             throw new IllegalArgumentException("Şirket veya çalışma alanı adı zorunludur.");
         }
 
-        // Zorunlu sözleşmelerin tamamının kabul edildiğini doğrula
         List<ContractDocument> requiredDocs = LegalContractService.getContractsForAccountType(account.getAccountType());
         for (ContractDocument req : requiredDocs) {
             if (req.mandatory()) {
@@ -193,7 +152,7 @@ public class AccountRepository {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
-        try (Connection conn = DriverManager.getConnection(jdbcUrl)) {
+        try (Connection conn = DatabaseMigrationManager.openConnection(jdbcUrl)) {
             conn.setAutoCommit(false);
             try (PreparedStatement psAcc = conn.prepareStatement(insertAcc);
                  PreparedStatement psAgr = conn.prepareStatement(insertAgr)) {
@@ -250,7 +209,7 @@ public class AccountRepository {
                     default_currency = ?, time_zone = ?, tutorial_completed = ?
                 WHERE id = ?
                 """;
-        try (Connection conn = DriverManager.getConnection(jdbcUrl);
+        try (Connection conn = DatabaseMigrationManager.openConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, account.getAccountType().name());
             ps.setString(2, account.getDisplayName());
@@ -272,7 +231,7 @@ public class AccountRepository {
             return Optional.ofNullable(fallbackAccounts.get(id));
         }
         String sql = "SELECT * FROM user_accounts WHERE id = ?";
-        try (Connection conn = DriverManager.getConnection(jdbcUrl);
+        try (Connection conn = DatabaseMigrationManager.openConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, id);
             try (ResultSet rs = ps.executeQuery()) {
@@ -292,7 +251,7 @@ public class AccountRepository {
         }
         List<UserAccount> list = new ArrayList<>();
         String sql = "SELECT * FROM user_accounts ORDER BY created_at ASC";
-        try (Connection conn = DriverManager.getConnection(jdbcUrl);
+        try (Connection conn = DatabaseMigrationManager.openConnection(jdbcUrl);
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
@@ -385,7 +344,7 @@ public class AccountRepository {
         }
         List<AgreementAcceptance> list = new ArrayList<>();
         String sql = "SELECT * FROM agreement_acceptances WHERE account_id = ? ORDER BY accepted_at ASC";
-        try (Connection conn = DriverManager.getConnection(jdbcUrl);
+        try (Connection conn = DatabaseMigrationManager.openConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, accountId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -419,11 +378,17 @@ public class AccountRepository {
             fallbackAcceptances.removeIf(a -> a.getAccountId().equals(accountId));
             return;
         }
-        try (Connection conn = DriverManager.getConnection(jdbcUrl)) {
+        try (Connection conn = DatabaseMigrationManager.openConnection(jdbcUrl)) {
             conn.setAutoCommit(false);
-            try (PreparedStatement ps1 = conn.prepareStatement("DELETE FROM financial_records WHERE workspace_id = ?");
+            try (PreparedStatement ps0 = conn.prepareStatement("DELETE FROM subscription_price_history WHERE workspace_id = ?");
+                 PreparedStatement psDept = conn.prepareStatement("DELETE FROM department_budget WHERE workspace_id = ?");
+                 PreparedStatement ps1 = conn.prepareStatement("DELETE FROM financial_records WHERE workspace_id = ?");
                  PreparedStatement ps2 = conn.prepareStatement("DELETE FROM agreement_acceptances WHERE account_id = ?");
                  PreparedStatement ps3 = conn.prepareStatement("DELETE FROM user_accounts WHERE id = ?")) {
+                ps0.setString(1, accountId);
+                ps0.executeUpdate();
+                psDept.setString(1, accountId);
+                psDept.executeUpdate();
                 ps1.setString(1, accountId);
                 ps1.executeUpdate();
                 ps2.setString(1, accountId);

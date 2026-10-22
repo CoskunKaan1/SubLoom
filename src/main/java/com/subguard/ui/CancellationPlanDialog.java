@@ -38,11 +38,11 @@ public class CancellationPlanDialog {
         }
         stage.initModality(Modality.APPLICATION_MODAL);
         stage.setTitle("SubLoom — " + I18n.trEn("İptal Planla ve Hatırlatıcı: ", "Cancellation Plan & Reminder: ") + subscription.getTitle());
-        stage.setMinWidth(560);
-        stage.setMinHeight(460);
+        stage.setMinWidth(480);
+        stage.setMinHeight(420);
 
         VBox root = new VBox(14);
-        root.setPadding(new Insets(20, 24, 20, 24));
+        root.setPadding(new Insets(18, 22, 18, 22));
 
         // 1. Uyarı Banner Kartı
         VBox warnCard = new VBox(8);
@@ -55,6 +55,7 @@ public class CancellationPlanDialog {
                 "Önemli: İptal Planı Otomatik Sağlayıcı İptali Değildir",
                 "Important: Reminder Plan Does Not Automatically Cancel with Provider"
         ));
+        warnTitle.setWrapText(true);
         warnTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: " + ThemePalette.toHex(ThemePalette.warning()) + ";");
 
         Label warnDesc = new Label(I18n.trEn(
@@ -89,12 +90,13 @@ public class CancellationPlanDialog {
         // 2. Form Kartı
         VBox formCard = new VBox(12);
         formCard.getStyleClass().add("sg-card");
-        formCard.setPadding(new Insets(18, 20, 18, 20));
+        formCard.setPadding(new Insets(16, 18, 16, 18));
 
         CheckBox chkEnable = new CheckBox(I18n.trEn(
                 "Bu abonelik için iptal planı ve yenileme öncesi hatırlatıcıyı etkinleştir",
                 "Enable cancellation plan and pre-renewal reminder for this subscription"
         ));
+        chkEnable.setWrapText(true);
         chkEnable.setStyle("-fx-font-weight: bold;");
         chkEnable.setSelected(subscription.isCancellationPlanned() || subscription.getPlannedCancellationDate() == null);
 
@@ -105,17 +107,26 @@ public class CancellationPlanDialog {
         datePicker.setMaxWidth(Double.MAX_VALUE);
 
         ComboBox<Integer> cmbDays = new ComboBox<>();
-        cmbDays.getItems().addAll(1, 3, 7, 14);
-        int currentDays = subscription.getReminderDaysBefore() > 0 ? subscription.getReminderDaysBefore() : 3;
-        cmbDays.setValue(cmbDays.getItems().contains(currentDays) ? currentDays : 3);
+        cmbDays.getItems().addAll(0, 1, 3, 7, 14, 30);
+        int currentDays = Math.max(0, subscription.getReminderDaysBefore());
+        if (!cmbDays.getItems().contains(currentDays)) {
+            cmbDays.getItems().add(currentDays);
+            cmbDays.getItems().sort(Integer::compareTo);
+        }
+        cmbDays.setValue(currentDays);
         cmbDays.setConverter(new javafx.util.StringConverter<>() {
             @Override
             public String toString(Integer d) {
                 if (d == null) return "";
+                if (d == 0) {
+                    return I18n.trEn("Ödeme / iptal gününde hatırlat (0 gün)", "Remind on the target day (0 days)");
+                }
                 return d + " " + I18n.trEn("gün önce hatırlat", "days before renewal");
             }
             @Override
-            public Integer fromString(String s) { return 3; }
+            public Integer fromString(String s) {
+                return currentDays;
+            }
         });
         cmbDays.setMaxWidth(Double.MAX_VALUE);
 
@@ -125,7 +136,6 @@ public class CancellationPlanDialog {
         Runnable syncDisabled = () -> {
             boolean en = chkEnable.isSelected();
             datePicker.setDisable(!en);
-            cmbDays.setDisable(!en);
             txtReason.setDisable(!en);
         };
         chkEnable.setOnAction(e -> syncDisabled.run());
@@ -138,6 +148,11 @@ public class CancellationPlanDialog {
                 createLabeled(I18n.trEn("İptal Nedeni / Not (İsteğe Bağlı)", "Cancellation Note (Optional)"), txtReason)
         );
 
+        ScrollPane formScroll = new ScrollPane(new VBox(12, warnCard, formCard));
+        formScroll.setFitToWidth(true);
+        formScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        VBox.setVgrow(formScroll, Priority.ALWAYS);
+
         // Alt Bar
         HBox footer = new HBox(10);
         footer.setAlignment(Pos.CENTER_LEFT);
@@ -147,7 +162,9 @@ public class CancellationPlanDialog {
             clearBtn.getStyleClass().add("btn-tinted-danger");
             FxAnimations.attachButtonMicroInteraction(clearBtn);
             clearBtn.setOnAction(e -> {
+                int days = cmbDays.getValue() != null ? cmbDays.getValue() : subscription.getReminderDaysBefore();
                 subscription.clearCancellationPlan();
+                subscription.setReminderDaysBefore(days);
                 budgetService.updateRecord(subscription);
                 saved.set(true);
                 stage.close();
@@ -166,11 +183,12 @@ public class CancellationPlanDialog {
         saveBtn.getStyleClass().add("btn-primary");
         FxAnimations.attachButtonMicroInteraction(saveBtn);
         saveBtn.setOnAction(e -> {
+            int days = cmbDays.getValue() != null ? cmbDays.getValue() : subscription.getReminderDaysBefore();
             if (!chkEnable.isSelected()) {
                 subscription.clearCancellationPlan();
+                subscription.setReminderDaysBefore(days);
             } else {
                 LocalDate target = datePicker.getValue() != null ? datePicker.getValue() : subscription.getNextRenewalDate();
-                int days = cmbDays.getValue() != null ? cmbDays.getValue() : 3;
                 subscription.scheduleCancellationPlan(target, days, txtReason.getText().trim());
             }
             budgetService.updateRecord(subscription);
@@ -180,9 +198,9 @@ public class CancellationPlanDialog {
 
         footer.getChildren().addAll(spacer, cancelBtn, saveBtn);
 
-        root.getChildren().addAll(warnCard, formCard, footer);
+        root.getChildren().addAll(formScroll, footer);
 
-        Scene scene = new Scene(root, 580, 480);
+        Scene scene = new Scene(root, 560, 470);
         ThemePalette.applyFxTheme(scene);
         stage.setScene(scene);
         FxAnimations.playPageTransition(root);

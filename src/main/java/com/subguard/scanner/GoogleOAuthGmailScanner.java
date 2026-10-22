@@ -33,7 +33,7 @@ import java.util.*;
 /**
  * Adım 5 Strategy (Çevrimiçi Mod): Google OAuth 2.0 ile kullanıcıdan tarayıcı üzerinden
  * salt-okunur (gmail.readonly) izin alır ve Gmail REST API ile fatura e-postalarını tarar.
- * Kullanıcı şifresi uygulamaya hiçbir zaman girilmez; token yerel diskte saklanır.
+ * Kullanıcı şifresi uygulamaya hiçbir zaman girilmez; token yerel diskte çalışma alanına özel saklanır.
  *
  * Gereksinim: Google Cloud Console'dan indirilen "Desktop app" türündeki OAuth istemci
  * dosyası {@code AppData/Local/SubGuard/client_secret.json} konumunda olmalıdır.
@@ -67,8 +67,16 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
     public GoogleOAuthGmailScanner(Path appDataDir, int maxMessages, String workspaceId) {
         this.clientSecretFile = appDataDir.resolve("client_secret.json");
         this.tokenStoreDir = WorkspaceCredentialStore.gmailDirectory(appDataDir, workspaceId);
-        this.workspaceId = workspaceId;
+        this.workspaceId = workspaceId.trim();
         this.maxMessages = maxMessages;
+    }
+
+    public String getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public Path getTokenStoreDir() {
+        return tokenStoreDir;
     }
 
     public boolean isClientSecretPresent() {
@@ -79,9 +87,15 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
         return clientSecretFile;
     }
 
-    /** Kayıtlı Google token'ını siler (Hesaptan Çıkış / farklı hesapla bağlanma). */
+    public static void clearWorkspaceCache(String workspaceId) {
+        if (workspaceId == null || workspaceId.isBlank()) return;
+        String prefix = workspaceId.trim() + ":";
+        MESSAGE_CACHE.keySet().removeIf(k -> k.startsWith(prefix));
+    }
+
+    /** Kayıtlı Google token'ını yalnızca bu çalışma alanı için siler. */
     public void signOut() throws IOException {
-        MESSAGE_CACHE.clear();
+        clearWorkspaceCache(workspaceId);
         Path stored = tokenStoreDir.resolve("StoredCredential");
         Files.deleteIfExists(stored);
     }
@@ -168,7 +182,8 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
     }
 
     private Message fetchMessageWithRetry(Gmail gmail, String messageId) throws Exception {
-        Message cached = MESSAGE_CACHE.get(messageId);
+        String cacheKey = workspaceId + ":" + messageId;
+        Message cached = MESSAGE_CACHE.get(cacheKey);
         if (cached != null) {
             return cached;
         }
@@ -179,7 +194,7 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
                 Thread.sleep(30L);
                 Message fetched = gmail.users().messages().get("me", messageId).setFormat("full").execute();
                 if (fetched != null) {
-                    MESSAGE_CACHE.put(messageId, fetched);
+                    MESSAGE_CACHE.put(cacheKey, fetched);
                 }
                 return fetched;
             } catch (Exception ex) {

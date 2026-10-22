@@ -3,6 +3,7 @@ package com.subguard;
 import com.subguard.exception.BudgetExceededException;
 import com.subguard.exception.InvalidAmountException;
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 import com.subguard.pattern.factory.FinancialRecordFactory;
 import com.subguard.pattern.strategy.FixedExchangeRateProvider;
 import com.subguard.repository.InMemoryFinancialRepository;
@@ -34,7 +35,7 @@ class BudgetAnalysisServiceTest {
         InMemoryFinancialRepository repo = new InMemoryFinancialRepository();
         rateProvider = new FixedExchangeRateProvider();
         rateProvider.updateRate(Currency.USD, new BigDecimal("35.00"));
-        service = new BudgetAnalysisService(repo, rateProvider, new BigDecimal("1000.00"));
+        service = new BudgetAnalysisService(repo, rateProvider, new BigDecimal("1000.00"), Currency.TRY);
     }
 
     @Test
@@ -53,7 +54,7 @@ class BudgetAnalysisServiceTest {
         service.addRecord(monthly);
         service.addRecord(annualUsd);
 
-        assertEquals(new BigDecimal("450.00"), service.calculateTotalMonthlyCostInTRY());
+        assertEquals(new BigDecimal("450.00"), service.calculateTotalMonthlyCost());
     }
 
     @Test
@@ -99,25 +100,29 @@ class BudgetAnalysisServiceTest {
     }
 
     @Test
-    @DisplayName("Akıllı Tasarruf Danışmanı yıllık geçiş tasarrufunu ve kategori çakışmasını doğru hesaplamalı")
+    @DisplayName("Akıllı Tasarruf Danışmanı katalog yıllık fiyatına göre gerçek tasarrufu ve kategori çakışmasını doğru hesaplamalı")
     void shouldCalculateSavingsRecommendationsAndCategoryOverlaps() {
         MonthlySubscription s1 = (MonthlySubscription) FinancialRecordFactory.createSubscription(
-                BillingCycle.MONTHLY, "Netflix", new BigDecimal("200.00"),
+                BillingCycle.MONTHLY, "Netflix", new BigDecimal("229.99"),
                 Currency.TRY, Category.STREAMING, LocalDate.now(), "a@b.com");
         MonthlySubscription s2 = (MonthlySubscription) FinancialRecordFactory.createSubscription(
-                BillingCycle.MONTHLY, "Disney+", new BigDecimal("150.00"),
+                BillingCycle.MONTHLY, "Disney+", new BigDecimal("164.90"),
                 Currency.TRY, Category.STREAMING, LocalDate.now(), "a@b.com");
 
         service.addRecord(s1);
         service.addRecord(s2);
 
-        assertEquals(2, service.getAnnualSwitchRecommendations().size());
+        List<BudgetAnalysisService.SavingsRecommendation> recs = service.getAnnualSwitchRecommendations();
+        assertEquals(2, recs.size());
+        assertNotEquals(new BigDecimal("17.00"), recs.get(0).suggestedDiscountPercent());
+
         assertEquals(1, service.getDuplicateCategoryWarnings().size());
         assertEquals(Category.STREAMING, service.getDuplicateCategoryWarnings().get(0).category());
 
-        AnnualSubscription converted = service.convertMonthlyToAnnualWithDiscount(s1, new BigDecimal("17"));
-        assertEquals(s1.getId(), converted.getId());
+        AnnualSubscription converted = service.convertMonthlyToAnnual(s2);
+        assertEquals(s2.getId(), converted.getId());
         assertEquals(BillingCycle.ANNUAL, converted.getBillingCycle());
+        assertEquals(new BigDecimal("1649.00"), converted.getBaseAmount());
     }
 
     @Test

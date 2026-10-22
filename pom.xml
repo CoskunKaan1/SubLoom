@@ -15,7 +15,6 @@
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
         <javafx.version>17.0.12</javafx.version>
-        <flatlaf.version>3.5.2</flatlaf.version>
         <sqlite.version>3.46.1.3</sqlite.version>
         <junit.jupiter.version>5.10.2</junit.jupiter.version>
     </properties>
@@ -68,24 +67,6 @@
             <version>${javafx.version}</version>
             <classifier>win</classifier>
         </dependency>
-        <dependency>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-swing</artifactId>
-            <version>${javafx.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-swing</artifactId>
-            <version>${javafx.version}</version>
-            <classifier>win</classifier>
-        </dependency>
-
-        <!-- Modern Windows 11 Look and Feel (Karanlık ve Aydınlık Tema) -->
-        <dependency>
-            <groupId>com.formdev</groupId>
-            <artifactId>flatlaf</artifactId>
-            <version>${flatlaf.version}</version>
-        </dependency>
 
         <!-- Yerel Gömülü Veritabanı (SQLite JDBC) -->
         <dependency>
@@ -111,7 +92,7 @@
             <version>v1-rev20240520-2.0.0</version>
         </dependency>
 
-        <!-- PDF Fatura ve Banka Ekstresi Tarayıcı (Apache PDFBox) -->
+        <!-- PDF Fatura, Banka Ekstresi Tarayıcı ve Kurumsal Rapor Üretici (Apache PDFBox) -->
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>

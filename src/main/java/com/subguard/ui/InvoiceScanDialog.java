@@ -11,6 +11,7 @@ import com.subguard.util.I18n;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -18,6 +19,7 @@ import javafx.scene.paint.Color;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 import java.io.File;
@@ -43,11 +45,15 @@ public class InvoiceScanDialog {
         final ComboBox<Category> categoryCombo = new ComboBox<>();
         final DetectedSubscription original;
         final boolean alreadyExists;
+        final boolean priceChanged;
+        final BigDecimal previousAmount;
 
-        EditableRow(DetectedSubscription d, boolean exists) {
+        EditableRow(DetectedSubscription d, boolean exists, boolean priceChanged, BigDecimal previousAmount) {
             this.original = d;
             this.alreadyExists = exists;
-            this.selectedCheck.setSelected(!exists);
+            this.priceChanged = priceChanged;
+            this.previousAmount = previousAmount;
+            this.selectedCheck.setSelected(!exists || priceChanged);
             this.serviceField = new TextField(d.serviceName());
             this.amountField = new TextField(d.amount().toPlainString());
             this.currencyCombo.getItems().addAll(Currency.values());
@@ -95,12 +101,12 @@ public class InvoiceScanDialog {
                 "Fatura & Ekstre Tara — Otomatik Abonelik Tespiti",
                 "Scan Invoices & Statements — Auto Subscription Detection"
         ));
-        stage.setMinWidth(1220);
-        stage.setMinHeight(580);
+        stage.setMinWidth(820);
+        stage.setMinHeight(500);
 
         Path appData = AppConfigManager.getInstance().getAppDataDir();
 
-        // 1. Üst Kaynak Seçim Kartı — tüm butonlar tek satırda yan yana sığacak şekilde
+        // 1. Üst Kaynak Seçim Kartı — küçük ekranlarda taşmaması için sarılabilir FlowPane
         VBox topCard = new VBox(10);
         topCard.getStyleClass().add("sg-card");
         topCard.setPadding(new Insets(14, 18, 14, 18));
@@ -108,7 +114,7 @@ public class InvoiceScanDialog {
         Label lblSourceTitle = new Label(I18n.trEn("Tarama Kaynağı Seçin:", "Select Scan Source:"));
         lblSourceTitle.getStyleClass().add("sg-title-md");
 
-        HBox sourcesRow = new HBox(8);
+        FlowPane sourcesRow = new FlowPane(8, 8);
         sourcesRow.setAlignment(Pos.CENTER_LEFT);
 
         Label lblStatus = new Label(I18n.trEn(
@@ -116,8 +122,8 @@ public class InvoiceScanDialog {
                 "Select a scan source above. You can edit detected subscription names, amounts, or categories inline."
         ));
         lblStatus.getStyleClass().add("sg-subtitle");
-        lblStatus.setWrapText(false);
-        lblStatus.setMaxHeight(26);
+        lblStatus.setWrapText(true);
+        HBox.setHgrow(lblStatus, Priority.ALWAYS);
 
         VBox rowsContainer = new VBox(8);
         rowsContainer.setPadding(new Insets(4));
@@ -139,6 +145,7 @@ public class InvoiceScanDialog {
                         "No scanned items yet. Pick Gmail, EML, CSV, or PDF source from the buttons above."
                 ));
                 emptyLbl.getStyleClass().add("sg-muted");
+                emptyLbl.setWrapText(true);
                 emptyBox.getChildren().add(emptyLbl);
                 rowsContainer.getChildren().add(emptyBox);
                 return;
@@ -150,21 +157,36 @@ public class InvoiceScanDialog {
                 rowCard.setPadding(new Insets(10, 14, 10, 14));
                 rowCard.setAlignment(Pos.CENTER_LEFT);
 
-                r.serviceField.setPrefWidth(210);
-                r.amountField.setPrefWidth(95);
-                r.currencyCombo.setPrefWidth(105);
-                r.cycleCombo.setPrefWidth(130);
-                r.categoryCombo.setPrefWidth(165);
+                r.serviceField.setPrefWidth(190);
+                r.serviceField.setMinWidth(130);
+                r.amountField.setPrefWidth(90);
+                r.amountField.setMinWidth(75);
+                r.currencyCombo.setPrefWidth(95);
+                r.cycleCombo.setPrefWidth(125);
+                r.categoryCombo.setPrefWidth(155);
 
                 VBox metaCol = new VBox(2);
                 metaCol.setAlignment(Pos.CENTER_LEFT);
                 Label srcLbl = new Label(r.original.sourceDescription() + " • " + I18n.formatDate(r.original.invoiceDate()));
                 srcLbl.getStyleClass().add("sg-muted");
 
-                Label stateBadge = new Label(r.alreadyExists
-                        ? I18n.trEn("Mevcut Kayıt", "Already Exists")
-                        : I18n.trEn("Yeni Abonelik", "New Subscription"));
-                stateBadge.getStyleClass().add(r.alreadyExists ? "pill-badge-warning" : "pill-badge-success");
+                String badgeText;
+                String badgeStyle;
+                if (r.priceChanged && r.previousAmount != null) {
+                    badgeText = I18n.trEn(
+                            "⚡ Fiyat Değişimi: " + r.previousAmount.toPlainString() + " → " + r.original.amount().toPlainString() + " " + r.original.currency().getSymbol(),
+                            "⚡ Price Update: " + r.previousAmount.toPlainString() + " → " + r.original.amount().toPlainString() + " " + r.original.currency().getSymbol()
+                    );
+                    badgeStyle = "pill-badge-primary";
+                } else if (r.alreadyExists) {
+                    badgeText = I18n.trEn("Mevcut Kayıt", "Already Exists");
+                    badgeStyle = "pill-badge-warning";
+                } else {
+                    badgeText = I18n.trEn("Yeni Abonelik", "New Subscription");
+                    badgeStyle = "pill-badge-success";
+                }
+                Label stateBadge = new Label(badgeText);
+                stateBadge.getStyleClass().add(badgeStyle);
                 metaCol.getChildren().addAll(stateBadge, srcLbl);
                 HBox.setHgrow(metaCol, Priority.ALWAYS);
 
@@ -188,8 +210,6 @@ public class InvoiceScanDialog {
             Button btn = new Button(label, FxIcons.scan(13, ThemePalette.fxInfo()));
             btn.getStyleClass().add("btn-tinted-info");
             btn.setMinWidth(Region.USE_PREF_SIZE);
-            btn.setMaxWidth(Double.MAX_VALUE);
-            HBox.setHgrow(btn, Priority.ALWAYS);
             FxAnimations.attachButtonMicroInteraction(btn);
             scanButtons.add(btn);
 
@@ -206,11 +226,23 @@ public class InvoiceScanDialog {
                         Platform.runLater(() -> {
                             currentRows.clear();
                             for (DetectedSubscription d : found) {
-                                boolean exists = existingRecords != null && existingRecords.stream()
-                                        .filter(r -> r instanceof Subscription)
-                                        .anyMatch(r -> r.getTitle().toLowerCase().contains(d.serviceName().toLowerCase())
-                                                || d.serviceName().toLowerCase().contains(r.getTitle().toLowerCase()));
-                                currentRows.add(new EditableRow(d, exists));
+                                Subscription matchedSub = null;
+                                if (existingRecords != null) {
+                                    for (FinancialRecord r : existingRecords) {
+                                        if (r instanceof Subscription s
+                                                && (s.getTitle().toLowerCase().contains(d.serviceName().toLowerCase())
+                                                || d.serviceName().toLowerCase().contains(s.getTitle().toLowerCase()))) {
+                                            matchedSub = s;
+                                            break;
+                                        }
+                                    }
+                                }
+                                boolean exists = matchedSub != null;
+                                boolean priceChanged = matchedSub != null
+                                        && matchedSub.getCurrency() == d.currency()
+                                        && matchedSub.getBaseAmount().compareTo(d.amount()) != 0;
+                                BigDecimal prevAmt = matchedSub != null ? matchedSub.getBaseAmount() : null;
+                                currentRows.add(new EditableRow(d, exists, priceChanged, prevAmt));
                             }
                             renderRows.run();
                             long newCount = currentRows.stream().filter(r -> !r.alreadyExists).count();
@@ -358,7 +390,10 @@ public class InvoiceScanDialog {
         root.getStyleClass().add("root-pane");
         root.setPadding(new Insets(18, 22, 18, 22));
 
-        Scene scene = new Scene(root, 1280, 660);
+        Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
+        double w = Math.min(1140, Math.max(820, bounds.getWidth() * 0.88));
+        double h = Math.min(640, Math.max(500, bounds.getHeight() * 0.82));
+        Scene scene = new Scene(root, w, h);
         ThemePalette.applyFxTheme(scene);
         stage.setScene(scene);
         stage.showAndWait();

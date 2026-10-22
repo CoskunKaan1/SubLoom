@@ -17,18 +17,24 @@ import com.subguard.scanner.DetectedSubscription;
 import com.subguard.service.AccountSecurityService;
 import com.subguard.service.BudgetAnalysisService;
 import com.subguard.service.ReportExportService;
+import com.subguard.service.ServiceTemplateCatalog;
 import com.subguard.util.I18n;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.stage.FileChooser;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 import java.io.File;
@@ -133,10 +139,30 @@ public class MainFrame implements BudgetObserver {
         this.accountRepository = accountRepository;
         this.onSwitchWorkspaceCallback = onSwitchWorkspaceCallback;
 
+        if (activeAccount.isCompanyAccount()) {
+            this.budgetService.ensureCompanyDepartmentsAssigned();
+        }
         this.summaryPanel = new DashboardSummaryPanel(budgetService, activeAccount.getAccountType());
         this.personalCategoryStrip = new PersonalOverviewPanel(this::onAddRecordClicked, null);
+        this.budgetService.setBaseCurrency(activeAccount.getDefaultCurrency());
         this.companyLicensePanel = new CompanyLicenseAndDeptPanel(budgetService, this::refreshTableData);
+        this.companyLicensePanel.setCompanyName(activeAccount.getWorkspaceName());
         this.analyticsChartPanel = new AnalyticsChartPanel(budgetService);
+        this.analyticsChartPanel.setOnCategoryDrillDown(cat -> {
+            switchNavigation(VIEW_SUBSCRIPTIONS);
+            cmbCategoryFilter.setValue(cat);
+            refreshTableData();
+        });
+        this.analyticsChartPanel.setOnDepartmentDrillDown(dept -> {
+            switchNavigation(VIEW_SUBSCRIPTIONS);
+            txtSearch.setText(dept);
+            refreshTableData();
+        });
+        this.companyLicensePanel.setOnDepartmentDrillDown(dept -> {
+            switchNavigation(VIEW_SUBSCRIPTIONS);
+            txtSearch.setText(dept);
+            refreshTableData();
+        });
         this.advisorAndCalendarPanel = new SmartAdvisorAndCalendarPanel(budgetService, this::refreshTableData);
 
         this.budgetService.addObserver(summaryPanel);
@@ -171,8 +197,8 @@ public class MainFrame implements BudgetObserver {
     private void initStage() {
         stage.setTitle("SubLoom — " + activeAccount.getWorkspaceName()
                 + " (" + activeAccount.getAccountType().getDisplayName() + ")");
-        stage.setMinWidth(1150);
-        stage.setMinHeight(720);
+        stage.setMinWidth(900);
+        stage.setMinHeight(600);
         stage.setMaximized(true);
         stage.setOnCloseRequest(e -> {
             e.consume();
@@ -182,20 +208,44 @@ public class MainFrame implements BudgetObserver {
         BorderPane root = new BorderPane();
         root.getStyleClass().add("root-pane");
 
-        root.setLeft(createSidebar());
+        VBox sidebarNode = createSidebar();
+        sidebarNode.setMinWidth(220);
 
         BorderPane mainWorkspace = new BorderPane();
-        mainWorkspace.setPadding(new Insets(18, 24, 12, 24));
+        mainWorkspace.setMinWidth(520);
+        mainWorkspace.setPadding(new Insets(16, 20, 12, 20));
         mainWorkspace.setTop(createPageHeader());
 
         subscriptionsPageNode = createSubscriptionsManagementPage();
-        contentCardContainer.setPadding(new Insets(14, 0, 10, 0));
+        contentCardContainer.setPadding(new Insets(12, 0, 8, 0));
         mainWorkspace.setCenter(contentCardContainer);
         mainWorkspace.setBottom(createStatusBar());
 
-        root.setCenter(mainWorkspace);
+        SplitPane rootSplit = new SplitPane(sidebarNode, mainWorkspace);
+        rootSplit.setDividerPositions(0.21);
+        root.setCenter(rootSplit);
 
-        Scene scene = new Scene(root, 1440, 860);
+        Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
+        double w = Math.min(1440, Math.max(900, bounds.getWidth() * 0.92));
+        double h = Math.min(860, Math.max(600, bounds.getHeight() * 0.90));
+        Scene scene = new Scene(root, w, h);
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.K, KeyCombination.SHORTCUT_DOWN),
+                this::openCommandPaletteDialog
+        );
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN),
+                this::onAddRecordClicked
+        );
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN),
+                txtSearch::requestFocus
+        );
+        scene.setOnKeyPressed(ev -> {
+            if (ev.getCode() == KeyCode.DELETE && selectedRecord != null && !txtSearch.isFocused()) {
+                onDeleteSelectedRecordClicked();
+            }
+        });
         ThemePalette.applyFxTheme(scene);
         stage.setScene(scene);
 
@@ -205,7 +255,8 @@ public class MainFrame implements BudgetObserver {
     private VBox createSidebar() {
         VBox sidebar = new VBox(10);
         sidebar.getStyleClass().add("sidebar-pane");
-        sidebar.setPrefWidth(268);
+        sidebar.setPrefWidth(276);
+        sidebar.setMinWidth(220);
 
         // Marka Başlığı (SubLoom)
         HBox brandRow = new HBox(12);
@@ -244,7 +295,6 @@ public class MainFrame implements BudgetObserver {
 
         navButtons.clear();
         if (activeAccount.isPersonalAccount()) {
-            // Bireysel Mod: Ayrı "Genel Bakış" sekmesi kaldırıldı; doğrudan Aboneliklerim ekranıyla açılır
             configureNavButton(btnNavSubscriptions,
                     I18n.t("nav.personal.subs", "Aboneliklerim"),
                     FxIcons.CreditCard, VIEW_SUBSCRIPTIONS);
@@ -254,7 +304,6 @@ public class MainFrame implements BudgetObserver {
 
             sidebar.getChildren().addAll(btnNavSubscriptions, btnNavAdvisor);
         } else {
-            // Şirket Modu
             configureNavButton(btnNavSubscriptions,
                     I18n.t("nav.company.overview", "Genel Bakış & Abonelikler"),
                     FxIcons.Dashboard, VIEW_SUBSCRIPTIONS);
@@ -289,8 +338,6 @@ public class MainFrame implements BudgetObserver {
         VBox.setVgrow(spacer, Priority.ALWAYS);
         sidebar.getChildren().add(spacer);
 
-        // Şirket Modunda Yan Menü Altında TCMB Kur Kartı ve Kurumsal Bütçe Limiti Gösterilir
-        // (Bireysel modda döviz kuru ve yedekleme Ayarlar'a taşınmıştır, bütçe limiti ise tamamen kaldırılmıştır)
         if (activeAccount.isCompanyAccount()) {
             VBox fxCard = new VBox(6);
             fxCard.getStyleClass().add("elevated-card");
@@ -311,6 +358,7 @@ public class MainFrame implements BudgetObserver {
             Button btnAllRates = new Button(I18n.trEn("Tüm Global Kurları Gör (11 Döviz) →", "All Global Currencies (11 FX) →"));
             btnAllRates.getStyleClass().add("btn-ghost");
             btnAllRates.setMaxWidth(Double.MAX_VALUE);
+            btnAllRates.setWrapText(true);
             btnAllRates.setStyle("-fx-font-size: 10.5px; -fx-padding: 3 4 1 4;");
             btnAllRates.setOnAction(e -> openSettingsDialog(SettingsDialog.TAB_CURRENCY));
 
@@ -324,6 +372,7 @@ public class MainFrame implements BudgetObserver {
 
             btnBudgetBadge.getStyleClass().add("btn-secondary");
             btnBudgetBadge.setMaxWidth(Double.MAX_VALUE);
+            btnBudgetBadge.setWrapText(true);
             btnBudgetBadge.setOnAction(e -> onUpdateBudgetLimitClicked());
 
             sidebar.getChildren().addAll(fxCard, btnBudgetBadge);
@@ -344,7 +393,9 @@ public class MainFrame implements BudgetObserver {
         HBox.setHgrow(profInfo, Priority.ALWAYS);
         Label lblProfName = new Label(activeAccount.getWorkspaceName());
         lblProfName.setStyle("-fx-font-weight: 700; -fx-font-size: 12px;");
+        lblProfName.setWrapText(true);
         Label lblProfEmail = new Label(activeAccount.getEmail());
+        lblProfEmail.setWrapText(true);
         lblProfEmail.getStyleClass().add("card-metric-sub");
         lblProfEmail.setStyle("-fx-font-size: 10.5px;");
         profInfo.getChildren().addAll(lblProfName, lblProfEmail);
@@ -375,6 +426,7 @@ public class MainFrame implements BudgetObserver {
 
     private void configureNavButton(Button btn, String text, String svgPath, String targetView) {
         btn.setText(text);
+        btn.setWrapText(true);
         btn.setGraphic(FxIcons.svg(svgPath, 16, ThemePalette.fxTextSecondary()));
         btn.setGraphicTextGap(10);
         btn.setMaxWidth(Double.MAX_VALUE);
@@ -463,16 +515,25 @@ public class MainFrame implements BudgetObserver {
         VBox titleBox = new VBox(3);
         lblPageTitle.getStyleClass().add("page-title");
         lblPageSubtitle.getStyleClass().add("page-subtitle");
+        lblPageSubtitle.setWrapText(true);
         titleBox.getChildren().addAll(lblPageTitle, lblPageSubtitle);
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox.setHgrow(titleBox, Priority.ALWAYS);
 
         btnUpcomingAlertBadge.getStyleClass().add("badge-warning");
+        btnUpcomingAlertBadge.setMinWidth(Region.USE_PREF_SIZE);
         btnUpcomingAlertBadge.setStyle("-fx-cursor: hand;");
         btnUpcomingAlertBadge.setOnAction(e -> switchNavigation(VIEW_ADVISOR));
 
-        header.getChildren().addAll(titleBox, spacer, btnUpcomingAlertBadge);
+        Button btnCmdPalette = new Button(
+                I18n.trEn("⌘ Hızlı Komut (Ctrl+K)", "⌘ Command Palette (Ctrl+K)"),
+                FxIcons.search(13, ThemePalette.fxPrimary())
+        );
+        btnCmdPalette.getStyleClass().add("btn-secondary");
+        btnCmdPalette.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(btnCmdPalette);
+        btnCmdPalette.setOnAction(e -> openCommandPaletteDialog());
+
+        header.getChildren().addAll(titleBox, btnCmdPalette, btnUpcomingAlertBadge);
         return header;
     }
 
@@ -480,21 +541,19 @@ public class MainFrame implements BudgetObserver {
         VBox page = new VBox(14);
         page.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        // Üst Harcama Özet Kartları (Bireysel modda 3 sade harcama kartı, Şirket modunda 4 KPI kartı)
         page.getChildren().add(summaryPanel);
 
-        // Ana Liste / Tablo Kartı
         VBox tableCard = new VBox(12);
         tableCard.getStyleClass().add("surface-card");
         VBox.setVgrow(tableCard, Priority.ALWAYS);
 
-        // Araç & Filtre Çubuğu — hiçbir buton veya açılır liste üç nokta (...) ile kesilmez
-        HBox toolbar = new HBox(10);
+        // Küçük ekranlarda taşmaması için sarılabilir FlowPane araç çubuğu
+        FlowPane toolbar = new FlowPane(10, 8);
         toolbar.setAlignment(Pos.CENTER_LEFT);
 
         txtSearch.setPromptText(I18n.t("search.placeholder", "Abonelik adı, e-posta veya sağlayıcı ara..."));
-        txtSearch.setPrefWidth(260);
-        txtSearch.setMinWidth(180);
+        txtSearch.setPrefWidth(220);
+        txtSearch.setMinWidth(150);
         txtSearch.textProperty().addListener((obs, oldV, newV) -> refreshTableData());
 
         cmbCategoryFilter.getItems().add(I18n.t("filter.all.categories", "Tüm Kategoriler"));
@@ -515,9 +574,6 @@ public class MainFrame implements BudgetObserver {
         cmbStatusFilter.getSelectionModel().selectFirst();
         cmbStatusFilter.setMinWidth(Region.USE_PREF_SIZE);
         cmbStatusFilter.setOnAction(e -> refreshTableData());
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Button btnAddInline = new Button(
                 I18n.t("btn.add.personal", "Abonelik Ekle"),
@@ -545,7 +601,7 @@ public class MainFrame implements BudgetObserver {
         btnToggleActive.setMinWidth(Region.USE_PREF_SIZE);
         btnToggleActive.setOnAction(e -> onToggleActiveClicked());
 
-        btnQuickAnnual.setText(I18n.t("btn.annual", "Yıllığa Geçir (%17)"));
+        btnQuickAnnual.setText(I18n.t("btn.annual", "Yıllığa Geçir"));
         btnQuickAnnual.getStyleClass().add("btn-secondary");
         btnQuickAnnual.setMinWidth(Region.USE_PREF_SIZE);
         btnQuickAnnual.setOnAction(e -> onQuickConvertAnnualClicked());
@@ -557,7 +613,6 @@ public class MainFrame implements BudgetObserver {
         FxAnimations.attachButtonMicroInteraction(btnDelete);
         btnDelete.setOnAction(e -> onDeleteSelectedRecordClicked());
 
-        // İkincil kayıt aksiyonlarını tek bir şık Dropdown (MenuButton) altında grupla
         miCancelPlan.setText(I18n.t("btn.cancel.plan", "İptal Planla / Hatırlatıcı"));
         miCancelPlan.setGraphic(FxIcons.svg(FxIcons.Bell, 14, ThemePalette.fxWarning()));
         miCancelPlan.setOnAction(e -> onPlanCancellationClicked());
@@ -566,7 +621,7 @@ public class MainFrame implements BudgetObserver {
         miToggleActive.setGraphic(FxIcons.svg(FxIcons.Refresh, 14, ThemePalette.fxInfo()));
         miToggleActive.setOnAction(e -> onToggleActiveClicked());
 
-        miQuickAnnual.setText(I18n.t("btn.annual", "Yıllığa Geçir (%17)"));
+        miQuickAnnual.setText(I18n.t("btn.annual", "Yıllığa Geçir"));
         miQuickAnnual.setGraphic(FxIcons.svg(FxIcons.Sparkles, 14, ThemePalette.fxPrimary()));
         miQuickAnnual.setOnAction(e -> onQuickConvertAnnualClicked());
 
@@ -586,13 +641,12 @@ public class MainFrame implements BudgetObserver {
         menuRecordActions.getItems().addAll(new SeparatorMenuItem(), miDeleteRecord);
 
         HBox actionBox = new HBox(8, btnAddInline, btnEdit, menuRecordActions, btnDelete);
-        actionBox.setAlignment(Pos.CENTER_RIGHT);
+        actionBox.setAlignment(Pos.CENTER_LEFT);
 
-        toolbar.getChildren().addAll(txtSearch, cmbCategoryFilter, cmbStatusFilter, spacer, actionBox);
+        toolbar.getChildren().addAll(txtSearch, cmbCategoryFilter, cmbStatusFilter, actionBox);
         tableCard.getChildren().add(toolbar);
 
         if (activeAccount.isPersonalAccount()) {
-            // Bireysel Mod: Modern Fintech Satır Kartları + Kategori Harcama Dağılımı
             ScrollPane cardsScroll = new ScrollPane(personalCardsContainer);
             cardsScroll.setFitToWidth(true);
             VBox.setVgrow(cardsScroll, Priority.ALWAYS);
@@ -600,7 +654,6 @@ public class MainFrame implements BudgetObserver {
 
             page.getChildren().addAll(tableCard, personalCategoryStrip);
         } else {
-            // Şirket Modu: Kurumsal Tablo
             configureCompanyTable();
             VBox.setVgrow(companyTable, Priority.ALWAYS);
             tableCard.getChildren().add(companyTable);
@@ -615,48 +668,55 @@ public class MainFrame implements BudgetObserver {
         companyTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
         TableColumn<FinancialRecord, String> colTitle = new TableColumn<>(I18n.trEn("Servis / Yazılım", "Service / Software"));
-        colTitle.setMinWidth(160);
+        colTitle.setMinWidth(120);
         colTitle.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getTitle()));
 
         TableColumn<FinancialRecord, String> colDept = new TableColumn<>(I18n.trEn("Departman / E-Posta", "Department / Email"));
-        colDept.setMinWidth(185);
+        colDept.setMinWidth(130);
         colDept.setCellValueFactory(c -> {
             FinancialRecord r = c.getValue();
             if (r instanceof Subscription s) {
                 return new SimpleStringProperty(s.getDepartment() + " • " + s.getAssociatedEmail());
             }
-            return new SimpleStringProperty("—");
+            return new SimpleStringProperty(r.getDepartment() != null ? r.getDepartment() : "—");
         });
 
         TableColumn<FinancialRecord, String> colCat = new TableColumn<>(I18n.trEn("Kategori", "Category"));
-        colCat.setMinWidth(135);
+        colCat.setMinWidth(100);
         colCat.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getCategory().getDisplayName()));
 
         TableColumn<FinancialRecord, String> colOrig = new TableColumn<>(I18n.trEn("Sözleşme Tutarı", "Contract Amount"));
-        colOrig.setMinWidth(115);
+        colOrig.setMinWidth(95);
         colOrig.setCellValueFactory(c -> new SimpleStringProperty(
                 String.format("%.2f %s", c.getValue().getBaseAmount(), c.getValue().getCurrency().getSymbol())
         ));
 
-        TableColumn<FinancialRecord, String> colTry = new TableColumn<>(I18n.trEn("Aylık Maliyet (TL)", "Monthly Cost (TRY)"));
-        colTry.setMinWidth(125);
+        String baseCode = budgetService.getBaseCurrency().name();
+        String baseSym = budgetService.getBaseCurrency().getSymbol();
+        TableColumn<FinancialRecord, String> colTry = new TableColumn<>(
+                I18n.trEn("Aylık Maliyet (" + baseCode + ")", "Monthly Cost (" + baseCode + ")")
+        );
+        colTry.setMinWidth(105);
         colTry.setCellValueFactory(c -> new SimpleStringProperty(
-                String.format("%.2f ₺ / ay", c.getValue().calculateMonthlyCostInTRY(rateProvider))
+                I18n.formatAmount(
+                        c.getValue().calculateMonthlyCost(rateProvider, budgetService.getBaseCurrency()),
+                        baseSym
+                ) + I18n.trEn(" / ay", " / mo")
         ));
 
         TableColumn<FinancialRecord, String> colNext = new TableColumn<>(I18n.trEn("Sonraki Tahsilat", "Next Billing"));
-        colNext.setMinWidth(125);
+        colNext.setMinWidth(105);
         colNext.setCellValueFactory(c -> {
             if (c.getValue() instanceof Subscription s && s.isActive()) {
                 long days = s.getDaysUntilNextBilling(LocalDate.now());
                 LocalDate next = s.getNextBillingDate(LocalDate.now());
-                return new SimpleStringProperty(next + " (" + days + "g)");
+                return new SimpleStringProperty(next + " (" + days + I18n.t("gün", "d") + ")");
             }
             return new SimpleStringProperty("—");
         });
 
         TableColumn<FinancialRecord, String> colSeats = new TableColumn<>(I18n.trEn("Lisans Koltuğu", "License Seats"));
-        colSeats.setMinWidth(100);
+        colSeats.setMinWidth(85);
         colSeats.setCellValueFactory(c -> {
             if (c.getValue() instanceof Subscription s) {
                 return new SimpleStringProperty(s.getLicenseUsedSeats() + " / " + s.getLicenseTotalSeats());
@@ -665,7 +725,7 @@ public class MainFrame implements BudgetObserver {
         });
 
         TableColumn<FinancialRecord, String> colStatus = new TableColumn<>(I18n.trEn("Durum", "Status"));
-        colStatus.setMinWidth(95);
+        colStatus.setMinWidth(85);
         colStatus.setCellValueFactory(c -> {
             if (c.getValue() instanceof Subscription s) {
                 if (!s.isActive()) return new SimpleStringProperty(I18n.t("status.paused", "Pasif"));
@@ -707,13 +767,14 @@ public class MainFrame implements BudgetObserver {
                     "Henüz abonelik bulunmuyor. '+ Abonelik Ekle' butonuyla ilk aboneliğinizi ekleyebilirsiniz.",
                     "No subscriptions found. Click '+ Add Subscription' to add your first subscription."));
             lblE.getStyleClass().add("page-subtitle");
+            lblE.setWrapText(true);
             emptyBox.getChildren().add(lblE);
             personalCardsContainer.getChildren().add(emptyBox);
             return;
         }
 
         for (FinancialRecord rec : records) {
-            HBox rowCard = new HBox(14);
+            HBox rowCard = new HBox(12);
             rowCard.setUserData(rec.getId());
             boolean isSelected = selectedRecord != null && selectedRecord.getId().equals(rec.getId());
             rowCard.getStyleClass().add(isSelected ? "account-card-selected" : "account-card");
@@ -721,10 +782,7 @@ public class MainFrame implements BudgetObserver {
             rowCard.setPadding(new Insets(12, 16, 12, 16));
 
             Color catColor = ThemePalette.toFxColor(ThemePalette.categoryColor(rec.getCategory()));
-            String initial = rec.getTitle() != null && !rec.getTitle().isBlank()
-                    ? rec.getTitle().trim().substring(0, 1).toUpperCase()
-                    : "S";
-            StackPane avatar = FxIcons.createAvatarBadge(initial, 40, catColor);
+            StackPane avatar = FxIcons.createServiceBrandAvatar(rec.getTitle(), 40, catColor);
 
             VBox titleInfo = new VBox(3);
             titleInfo.setAlignment(Pos.CENTER);
@@ -740,7 +798,7 @@ public class MainFrame implements BudgetObserver {
             lblCatPill.setStyle("-fx-font-size: 10.5px;");
             nameAndCat.getChildren().addAll(lblTitle, lblCatPill);
 
-            String subMeta = rec.getRecordTypeLabel();
+            String subMeta = rec.getRecordTypeLabel() + "  •  " + rec.getPaymentMethod();
             if (rec instanceof Subscription s && s.getAssociatedEmail() != null && !s.getAssociatedEmail().isBlank()) {
                 subMeta += "  •  " + s.getAssociatedEmail();
             }
@@ -750,7 +808,7 @@ public class MainFrame implements BudgetObserver {
             titleInfo.getChildren().addAll(nameAndCat, lblSubMeta);
 
             // Orta: Sonraki Ödeme & Durum Rozeti
-            HBox badgesBox = new HBox(8);
+            FlowPane badgesBox = new FlowPane(6, 4);
             badgesBox.setAlignment(Pos.CENTER);
             HBox.setHgrow(badgesBox, Priority.ALWAYS);
 
@@ -782,12 +840,13 @@ public class MainFrame implements BudgetObserver {
             // Sağ: Tutar Bilgisi
             VBox priceBox = new VBox(2);
             priceBox.setAlignment(Pos.CENTER);
-            priceBox.setMinWidth(130);
-            BigDecimal monthlyTry = rec.calculateMonthlyCostInTRY(rateProvider);
-            Label lblTry = new Label(String.format("%.2f ₺ / ay", monthlyTry));
+            priceBox.setMinWidth(115);
+            BigDecimal monthlyBase = rec.calculateMonthlyCost(rateProvider, budgetService.getBaseCurrency());
+            Label lblTry = new Label(I18n.formatAmount(monthlyBase, budgetService.getBaseCurrency().getSymbol())
+                    + I18n.trEn(" / ay", " / mo"));
             lblTry.setStyle("-fx-font-size: 14px; -fx-font-weight: 800; -fx-alignment: CENTER; -fx-text-alignment: CENTER;");
 
-            Label lblOrig = new Label(String.format("%.2f %s", rec.getBaseAmount(), rec.getCurrency().getSymbol()));
+            Label lblOrig = new Label(I18n.formatAmount(rec.getBaseAmount(), rec.getCurrency().getSymbol()));
             lblOrig.getStyleClass().add("card-metric-sub");
             lblOrig.setStyle("-fx-alignment: CENTER; -fx-text-alignment: CENTER;");
             priceBox.getChildren().addAll(lblTry, lblOrig);
@@ -858,11 +917,25 @@ public class MainFrame implements BudgetObserver {
         miDeleteRecord.setDisable(!hasSelection);
 
         boolean isSubscription = selectedRecord instanceof Subscription;
-        boolean isMonthlyActive = (selectedRecord instanceof MonthlySubscription m) && m.isActive();
+        Optional<ServiceTemplateCatalog.AnnualPlanMapping> annualMapping =
+                (selectedRecord instanceof MonthlySubscription m && m.isActive())
+                        ? ServiceTemplateCatalog.findAnnualPlanMapping(m)
+                        : Optional.empty();
+        boolean isMonthlyWithCatalogAnnual = annualMapping.isPresent();
+        if (annualMapping.isPresent()) {
+            String pctStr = annualMapping.get().calculateDiscountPercent().setScale(1, java.math.RoundingMode.HALF_UP).toPlainString();
+            String label = I18n.trEn("Yıllığa Geçir (%" + pctStr + ")", "Switch to Annual (" + pctStr + "%)");
+            btnQuickAnnual.setText(label);
+            miQuickAnnual.setText(label);
+        } else {
+            String label = I18n.t("btn.annual", "Yıllığa Geçir");
+            btnQuickAnnual.setText(label);
+            miQuickAnnual.setText(label);
+        }
         btnCancelPlan.setDisable(!isSubscription);
         miCancelPlan.setDisable(!isSubscription);
-        btnQuickAnnual.setDisable(!isMonthlyActive);
-        miQuickAnnual.setDisable(!isMonthlyActive);
+        btnQuickAnnual.setDisable(!isMonthlyWithCatalogAnnual);
+        miQuickAnnual.setDisable(!isMonthlyWithCatalogAnnual);
     }
 
     private HBox createStatusBar() {
@@ -885,9 +958,9 @@ public class MainFrame implements BudgetObserver {
         lblSidebarGbp.setText(String.format("%.2f ₺", rateProvider.getRateToTRY(Currency.GBP)));
 
         if (activeAccount.isCompanyAccount()) {
-            btnBudgetBadge.setText(String.format("%s: %.0f ₺",
+            btnBudgetBadge.setText(String.format("%s: %s",
                     I18n.trEn("Kurumsal Bütçe Limiti", "Corporate Budget Limit"),
-                    budgetService.getMonthlyBudgetLimitTRY()));
+                    I18n.formatAmount(budgetService.getMonthlyBudgetLimit(), budgetService.getBaseCurrency().getSymbol())));
         }
 
         List<Subscription> upcoming7 = budgetService.getUpcomingSubscriptions(LocalDate.now(), 7);
@@ -993,9 +1066,17 @@ public class MainFrame implements BudgetObserver {
 
     private void onQuickConvertAnnualClicked() {
         if (selectedRecord instanceof MonthlySubscription monthly) {
-            budgetService.convertMonthlyToAnnualWithDiscount(monthly, new BigDecimal("17"));
+            Optional<ServiceTemplateCatalog.AnnualPlanMapping> mapping = ServiceTemplateCatalog.findAnnualPlanMapping(monthly);
+            if (mapping.isEmpty()) {
+                lblStatusBar.setText(I18n.trEn("Yıllık fiyat bilgisi mevcut değil.", "Annual price information is not available."));
+                return;
+            }
+            String pct = mapping.get().calculateDiscountPercent().setScale(1, java.math.RoundingMode.HALF_UP).toPlainString();
+            budgetService.convertMonthlyToAnnual(monthly);
             refreshTableData();
-            lblStatusBar.setText("'" + monthly.getTitle() + "' %17 indirimli yıllık plana dönüştürüldü.");
+            lblStatusBar.setText("'" + monthly.getTitle() + "' "
+                    + I18n.trEn("%" + pct + " katalog indirimiyle yıllık plana dönüştürüldü.",
+                    "converted to annual plan with " + pct + "% catalog discount."));
         }
     }
 
@@ -1116,10 +1197,12 @@ public class MainFrame implements BudgetObserver {
     private void onUpdateBudgetLimitClicked() {
         if (activeAccount.isPersonalAccount()) return;
 
-        TextInputDialog dlg = new TextInputDialog(budgetService.getMonthlyBudgetLimitTRY().toPlainString());
+        String curCode = budgetService.getBaseCurrency().name();
+        TextInputDialog dlg = new TextInputDialog(budgetService.getMonthlyBudgetLimit().toPlainString());
         dlg.initOwner(stage);
         dlg.setTitle(I18n.trEn("Kurumsal Bütçe Limiti", "Corporate Budget Limit"));
-        dlg.setHeaderText(I18n.trEn("Yeni aylık kurumsal bütçe limitini girin (TL):", "Enter new corporate monthly budget limit (TRY):"));
+        dlg.setHeaderText(I18n.trEn("Yeni aylık kurumsal bütçe limitini girin (" + curCode + "):",
+                "Enter new corporate monthly budget limit (" + curCode + "):"));
 
         Optional<String> input = dlg.showAndWait();
         if (input.isPresent() && !input.get().isBlank()) {
@@ -1140,7 +1223,7 @@ public class MainFrame implements BudgetObserver {
 
     private void onFetchLiveRatesClicked(Button btn) {
         btn.setDisable(true);
-        lblStatusBar.setText("TCMB sunucusuna bağlanılıyor...");
+        lblStatusBar.setText(I18n.trEn("TCMB sunucusuna bağlanılıyor...", "Connecting to TCMB..."));
 
         Thread t = new Thread(() -> {
             boolean success = rateProvider.refreshRatesFromTcmb();
@@ -1150,8 +1233,8 @@ public class MainFrame implements BudgetObserver {
                 budgetService.notifyExchangeRatesUpdated();
                 refreshTableData();
                 lblStatusBar.setText(success
-                        ? "TCMB günlük kurları güncellendi: " + rateProvider.getProviderName()
-                        : "TCMB servisine ulaşılamadı, önbellekteki kurlar kullanılıyor.");
+                        ? I18n.trEn("Günlük TCMB global kurları başarıyla güncellendi.", "Daily TCMB global rates updated successfully.")
+                        : I18n.trEn("TCMB servisine ulaşılamadı, önbellekteki kurlar kullanılıyor.", "Could not reach TCMB, using cached rates."));
             });
         });
         t.setDaemon(true);
@@ -1164,10 +1247,26 @@ public class MainFrame implements BudgetObserver {
         StringBuilder errors = new StringBuilder();
         for (DetectedSubscription suggestion : accepted) {
             try {
-                FinancialRecord rec = suggestion.toFinancialRecord();
-                rec.setWorkspaceId(activeAccount.getId());
-                budgetService.addRecord(rec);
-                added++;
+                Subscription existingMatch = budgetService.getAllRecords().stream()
+                        .filter(Subscription.class::isInstance)
+                        .map(Subscription.class::cast)
+                        .filter(s -> s.getTitle().equalsIgnoreCase(suggestion.serviceName())
+                                || s.getTitle().toLowerCase().contains(suggestion.serviceName().toLowerCase())
+                                || suggestion.serviceName().toLowerCase().contains(s.getTitle().toLowerCase()))
+                        .findFirst()
+                        .orElse(null);
+
+                if (existingMatch != null && existingMatch.getCurrency() == suggestion.currency()
+                        && existingMatch.getBaseAmount().compareTo(suggestion.amount()) != 0) {
+                    existingMatch.setBaseAmount(suggestion.amount());
+                    budgetService.updateRecord(existingMatch);
+                    added++;
+                } else {
+                    FinancialRecord rec = suggestion.toFinancialRecord();
+                    rec.setWorkspaceId(activeAccount.getId());
+                    budgetService.addRecord(rec);
+                    added++;
+                }
             } catch (RuntimeException ex) {
                 errors.append("• ").append(suggestion.serviceName()).append(": ").append(ex.getMessage()).append('\n');
             }
@@ -1187,23 +1286,26 @@ public class MainFrame implements BudgetObserver {
 
     private void onExportClicked(boolean asCsv) {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle(asCsv ? "CSV Yedeği Olarak Kaydet" : "JSON Yedeği Olarak Kaydet");
+        chooser.setTitle(asCsv
+                ? I18n.trEn("CSV Yedeği Olarak Kaydet", "Save as CSV Backup")
+                : I18n.trEn("JSON Yedeği Olarak Kaydet", "Save as JSON Backup"));
         chooser.setInitialFileName(asCsv ? "subloom_yedek.csv" : "subloom_yedek.json");
         File file = chooser.showSaveDialog(stage);
         if (file != null) {
             try {
                 if (asCsv) {
-                    exportService.exportToCsv(budgetService.getAllRecords(), rateProvider, file.toPath());
+                    exportService.exportToCsv(budgetService.getAllRecords(), rateProvider, budgetService.getBaseCurrency(), file.toPath());
                 } else {
-                    exportService.exportToJson(budgetService.getAllRecords(), rateProvider, file.toPath());
+                    exportService.exportToJson(budgetService.getAllRecords(), rateProvider, budgetService.getBaseCurrency(), file.toPath());
                 }
-                lblStatusBar.setText("Yedek dışa aktarıldı: " + file.getAbsolutePath());
+                lblStatusBar.setText(I18n.trEn("Yedek dışa aktarıldı: ", "Backup exported: ") + file.getAbsolutePath());
                 Alert info = new Alert(Alert.AlertType.INFORMATION,
-                        "Dosya başarıyla kaydedildi:\n" + file.getAbsolutePath(), ButtonType.OK);
+                        I18n.trEn("Dosya başarıyla kaydedildi:\n", "File saved successfully:\n") + file.getAbsolutePath(), ButtonType.OK);
                 info.initOwner(stage);
                 info.showAndWait();
             } catch (Exception ex) {
-                Alert err = new Alert(Alert.AlertType.ERROR, "Dışa aktarma hatası: " + ex.getMessage(), ButtonType.OK);
+                Alert err = new Alert(Alert.AlertType.ERROR,
+                        I18n.trEn("Dışa aktarma hatası: ", "Export error: ") + ex.getMessage(), ButtonType.OK);
                 err.initOwner(stage);
                 err.showAndWait();
             }
@@ -1212,7 +1314,9 @@ public class MainFrame implements BudgetObserver {
 
     private void onImportClicked(boolean fromCsv) {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle(fromCsv ? "CSV Yedeğinden Geri Yükle" : "JSON Yedeğinden Geri Yükle");
+        chooser.setTitle(fromCsv
+                ? I18n.trEn("CSV Yedeğinden Geri Yükle", "Restore from CSV Backup")
+                : I18n.trEn("JSON Yedeğinden Geri Yükle", "Restore from JSON Backup"));
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
                 fromCsv ? "CSV (*.csv)" : "JSON (*.json)",
                 fromCsv ? "*.csv" : "*.json"
@@ -1228,13 +1332,14 @@ public class MainFrame implements BudgetObserver {
                     budgetService.addRecord(record);
                 }
                 refreshTableData();
-                lblStatusBar.setText("Yedekten geri yüklendi: " + imported.size() + " kayıt aktarıldı.");
+                lblStatusBar.setText(I18n.trEn("Yedekten geri yüklendi: ", "Restored from backup: ") + imported.size());
                 Alert info = new Alert(Alert.AlertType.INFORMATION,
-                        imported.size() + " kayıt başarıyla geri yüklendi.", ButtonType.OK);
+                        imported.size() + " " + I18n.trEn("kayıt başarıyla geri yüklendi.", "records restored successfully."), ButtonType.OK);
                 info.initOwner(stage);
                 info.showAndWait();
             } catch (Exception ex) {
-                Alert err = new Alert(Alert.AlertType.ERROR, "İçe aktarma hatası: " + ex.getMessage(), ButtonType.OK);
+                Alert err = new Alert(Alert.AlertType.ERROR,
+                        I18n.trEn("İçe aktarma hatası: ", "Import error: ") + ex.getMessage(), ButtonType.OK);
                 err.initOwner(stage);
                 err.showAndWait();
             }
@@ -1325,5 +1430,54 @@ public class MainFrame implements BudgetObserver {
         if (activeAccount.isCompanyAccount()) {
             lblStatusBar.setText(I18n.trEn("KURUMSAL BÜTÇE AŞIMI: ", "CORPORATE BUDGET EXCEEDED: ") + exception.getMessage());
         }
+    }
+
+    private void openCommandPaletteDialog() {
+        List<CommandPaletteDialog.CommandItem> commands = List.of(
+                new CommandPaletteDialog.CommandItem(
+                        I18n.trEn("Yeni Abonelik / Harcama Ekle", "Add New Subscription / Expense"),
+                        I18n.trEn("4 adımlı abonelik ve harcama ekleme sihirbazını açar", "Opens the 4-step subscription & expense wizard"),
+                        "Ctrl + N",
+                        FxIcons.plus(15, ThemePalette.fxPrimary()),
+                        this::onAddRecordClicked
+                ),
+                new CommandPaletteDialog.CommandItem(
+                        I18n.trEn("Abonelik Arama Kutusuna Odaklan", "Focus Subscription Search Box"),
+                        I18n.trEn("Ana abonelik sayfasındaki arama ve filtreleme kutusuna odaklanır", "Focuses the main subscription search and filter input"),
+                        "Ctrl + F",
+                        FxIcons.search(15, ThemePalette.fxInfo()),
+                        () -> {
+                            switchNavigation(VIEW_SUBSCRIPTIONS);
+                            txtSearch.requestFocus();
+                        }
+                ),
+                new CommandPaletteDialog.CommandItem(
+                        I18n.trEn("Seçili Aboneliği / Harcamayı Sil", "Delete Selected Subscription / Expense"),
+                        I18n.trEn("Listede seçili olan abonelik veya harcama kaydını siler", "Deletes the currently selected subscription or expense record"),
+                        "Delete",
+                        FxIcons.trash(15, ThemePalette.fxDanger()),
+                        () -> {
+                            if (selectedRecord != null) {
+                                onDeleteSelectedRecordClicked();
+                            }
+                        }
+                ),
+                new CommandPaletteDialog.CommandItem(
+                        I18n.trEn("Hızlı Kısayol Penceresini Aç", "Open Quick Shortcuts Dialog"),
+                        I18n.trEn("Uygulama genelinde klavye kısayolları penceresini görüntüler", "Displays the global keyboard shortcuts dialog"),
+                        "Ctrl + K",
+                        FxIcons.sparkles(15, ThemePalette.fxPurple()),
+                        null
+                ),
+                new CommandPaletteDialog.CommandItem(
+                        I18n.trEn("Açık Pencereyi Kapat", "Close Active Dialog"),
+                        I18n.trEn("Açık olan kısayol veya iletişim penceresini kapatır", "Closes the currently active modal dialog"),
+                        "Esc",
+                        FxIcons.close(15, ThemePalette.fxTextSecondary()),
+                        null
+                )
+        );
+
+        CommandPaletteDialog.showFx(stage, commands, List.of(), null);
     }
 }

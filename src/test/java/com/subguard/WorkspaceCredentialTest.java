@@ -1,6 +1,7 @@
 package com.subguard;
 
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 import com.subguard.repository.AccountRepository;
 import com.subguard.repository.SqliteFinancialRepository;
 import com.subguard.scanner.GoogleOAuthGmailScanner;
@@ -29,9 +30,15 @@ class WorkspaceCredentialTest {
     void signingOutOnlyDeletesTheSelectedWorkspaceAndNeverUsesSharedLegacyTokens() throws Exception {
         Path first = credential("personal"), second = credential("company");
         Path legacy = dir.resolve("google_tokens/StoredCredential");
+        Files.createDirectories(legacy.getParent());
         Files.writeString(legacy, "legacy-test-marker");
-        new GoogleOAuthGmailScanner(dir, 50, "personal").signOut();
-        assertFalse(Files.exists(first)); assertTrue(Files.exists(second)); assertTrue(Files.exists(legacy));
+        GoogleOAuthGmailScanner personalScanner = new GoogleOAuthGmailScanner(dir, 50, "personal");
+        GoogleOAuthGmailScanner companyScanner = new GoogleOAuthGmailScanner(dir, 50, "company");
+        assertNotEquals(personalScanner.getTokenStoreDir(), companyScanner.getTokenStoreDir());
+        personalScanner.signOut();
+        assertFalse(Files.exists(first));
+        assertTrue(Files.exists(second));
+        assertTrue(Files.exists(legacy));
         assertNotEquals(first, second);
     }
 

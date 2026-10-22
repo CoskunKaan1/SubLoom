@@ -1,6 +1,7 @@
 package com.subguard;
 
 import com.subguard.model.*;
+import com.subguard.model.Currency;
 import com.subguard.pattern.singleton.AppConfigManager;
 import com.subguard.pattern.strategy.TcmbLiveExchangeRateProvider;
 import com.subguard.repository.AccountRepository;
@@ -41,9 +42,13 @@ public class MainApp {
             if (!repository.isSqliteActive()) return;
             repository.setCurrentWorkspaceId(account.getId());
             reminderNotifier = new SystemTrayReminderNotifier();
-            reminders = new ReminderService(account.getId(), repository::findAll,
-                    java.time.Clock.system(java.time.ZoneId.of(account.getTimeZone())),
-                    new FileReminderDeliveryStore(config.getAppDataDir(), account.getId()), reminderNotifier);
+            reminders = new ReminderService(
+                    account.getId(),
+                    repository::findAll,
+                    java.time.Clock.system(ReminderService.resolveZoneId(account.getTimeZone())),
+                    new FileReminderDeliveryStore(config.getAppDataDir(), account.getId()),
+                    reminderNotifier
+            );
             reminders.start();
         } catch (RuntimeException e) {
             stopReminders();
@@ -114,18 +119,14 @@ public class MainApp {
 
         BigDecimal workspaceBudget;
         if (account.isPersonalAccount()) {
-            // Bireysel planda bütçe limiti kavramı kaldırılmıştır; yalnızca harcamalar takip edilir.
             workspaceBudget = new BigDecimal("999999999.00");
         } else {
             workspaceBudget = AppConfigManager.getInstance()
-                    .getSavedMonthlyBudgetLimitForWorkspace(account.getId());
-            if (workspaceBudget.compareTo(new BigDecimal("2500.00")) == 0) {
-                workspaceBudget = new BigDecimal("25000.00");
-            }
+                    .getSavedMonthlyBudgetLimitForWorkspace(account.getId(), new BigDecimal("25000.00"));
         }
 
         BudgetAnalysisService budgetService = new BudgetAnalysisService(
-                financialRepository, rateProvider, workspaceBudget
+                financialRepository, rateProvider, workspaceBudget, account.getDefaultCurrency()
         );
 
         MainFrame mainFrame = new MainFrame(
@@ -141,5 +142,4 @@ public class MainApp {
         mainFrame.requestFocus();
         startReminders(account);
     }
-
 }

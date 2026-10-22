@@ -1,5 +1,6 @@
 package com.subguard.pattern.strategy;
 
+import com.subguard.exception.CurrencyConversionException;
 import com.subguard.exception.InvalidAmountException;
 import com.subguard.model.Currency;
 import com.subguard.pattern.singleton.AppConfigManager;
@@ -12,6 +13,7 @@ import java.util.Objects;
 
 /**
  * Sabit veya çevrimdışı döviz kurlarıyla dönüşüm yapan Strategy sınıfı.
+ * Kur bulunamadığında sessizce 1:1 dönüşüm yapmaz; CurrencyConversionException fırlatır.
  */
 public class FixedExchangeRateProvider implements ExchangeRateProvider {
     private final Map<Currency, BigDecimal> ratesToTRY = new EnumMap<>(Currency.class);
@@ -43,9 +45,39 @@ public class FixedExchangeRateProvider implements ExchangeRateProvider {
         }
     }
 
+    /**
+     * Test veya kur verisi bulunamama senaryoları için ilgili döviz kurunu kaldırır.
+     */
+    public void removeRate(Currency currency) {
+        if (currency != null && currency != Currency.TRY) {
+            ratesToTRY.remove(currency);
+        }
+    }
+
+    @Override
+    public boolean hasRate(Currency currency) {
+        if (currency == null) {
+            return false;
+        }
+        if (currency == Currency.TRY) {
+            return true;
+        }
+        BigDecimal rate = ratesToTRY.get(currency);
+        return rate != null && rate.compareTo(BigDecimal.ZERO) > 0;
+    }
+
     @Override
     public BigDecimal getRateToTRY(Currency currency) {
-        return ratesToTRY.getOrDefault(currency, BigDecimal.ONE);
+        Objects.requireNonNull(currency, "Para birimi boş olamaz.");
+        if (currency == Currency.TRY) {
+            return BigDecimal.ONE;
+        }
+        BigDecimal rate = ratesToTRY.get(currency);
+        if (rate == null || rate.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new CurrencyConversionException(currency, Currency.TRY,
+                    "Döviz kuru bulunamadı: " + currency.name());
+        }
+        return rate;
     }
 
     @Override

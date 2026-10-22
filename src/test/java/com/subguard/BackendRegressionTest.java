@@ -2,6 +2,8 @@ package com.subguard;
 
 import com.subguard.exception.DataPersistenceException;
 import com.subguard.model.*;
+import com.subguard.model.Currency;
+import com.subguard.pattern.singleton.AppConfigManager;
 import com.subguard.pattern.strategy.FixedExchangeRateProvider;
 import com.subguard.repository.InMemoryFinancialRepository;
 import com.subguard.repository.SqliteFinancialRepository;
@@ -15,6 +17,7 @@ import java.math.BigDecimal;
 import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -46,6 +49,28 @@ class BackendRegressionTest {
     }
 
     @Test
+    void savedWorkspaceBudgetLimitsAreIsolatedAndPreserveExplicit2500Value() {
+        AppConfigManager config = AppConfigManager.getInstance();
+        String wsA = "test-ws-budget-a-" + System.nanoTime();
+        String wsB = "test-ws-budget-b-" + System.nanoTime();
+
+        assertFalse(config.hasSavedMonthlyBudgetLimitForWorkspace(wsA));
+        assertEquals(new BigDecimal("25000.00"),
+                config.getSavedMonthlyBudgetLimitForWorkspace(wsA, new BigDecimal("25000.00")));
+
+        config.setSavedMonthlyBudgetLimitForWorkspace(wsA, new BigDecimal("2500.00"));
+        assertTrue(config.hasSavedMonthlyBudgetLimitForWorkspace(wsA));
+        assertEquals(new BigDecimal("2500.00"),
+                config.getSavedMonthlyBudgetLimitForWorkspace(wsA, new BigDecimal("25000.00")),
+                "Açıkça kaydedilen 2500.00 TL bütçe limiti 25000.00 TL ile ezilmemelidir");
+
+        assertFalse(config.hasSavedMonthlyBudgetLimitForWorkspace(wsB));
+        assertEquals(new BigDecimal("25000.00"),
+                config.getSavedMonthlyBudgetLimitForWorkspace(wsB, new BigDecimal("25000.00")),
+                "Başka bir çalışma alanının bütçe kaydı yeni çalışma alanının varsayılanını değiştirmemelidir");
+    }
+
+    @Test
     void catalogMatchesPlansExactlyAndRejectsAmbiguousOrUnknownNames() {
         assertEquals(new BigDecimal("229.99"), ServiceTemplateCatalog.findMatchingPreset("Netflix (Standart Plan)").getDefaultAmount());
         assertEquals(new BigDecimal("59.99"), ServiceTemplateCatalog.findMatchingPreset("Spotify (Bireysel)").getDefaultAmount());
@@ -70,6 +95,36 @@ class BackendRegressionTest {
                 Category.SOFTWARE, LocalDate.now(), "test@example.com");
         service.addRecord(annual);
         assertEquals(new BigDecimal("2390.00"), service.calculateAnnualProjectionInTRY());
+    }
+
+    @Test
+    void overloadedCalculationMethodsRespectExplicitRecordSubsets() {
+        var service = new BudgetAnalysisService(new InMemoryFinancialRepository(), rates, new BigDecimal("5000"));
+        var s1 = monthly("Sub 1", "100");
+        var s2 = monthly("Sub 2", "300");
+        s2.setCategory(Category.CLOUD);
+        service.addRecord(s1);
+        service.addRecord(s2);
+
+        List<FinancialRecord> subset = List.of(s1);
+        assertEquals(100.0, service.calculateMonthlyFixedBurnRateInTRY(subset), 0.001);
+        assertEquals(1200.0, service.calculateAnnualizedSubscriptionCostInTRY(subset), 0.001);
+        Map<Category, Double> breakdown = service.getSpendingBreakdownByCategoryInTRY(subset);
+        assertEquals(1, breakdown.size());
+        assertEquals(100.0, breakdown.get(Category.SOFTWARE), 0.001);
+    }
+
+    @Test
+    void newWorkspaceStartsEmptyAndDemoDataLoadsOnlyWhenExplicitlyRequested() {
+        Path db = dir.resolve("optional_demo.db");
+        var repo = new SqliteFinancialRepository(db);
+        repo.setCurrentWorkspaceId("fresh-workspace");
+        var service = new BudgetAnalysisService(repo, rates, new BigDecimal("5000"));
+
+        assertTrue(service.getAllRecords().isEmpty(), "Yeni çalışma alanı varsayılan olarak boş başlamalıdır");
+        List<FinancialRecord> loaded = service.loadOptionalDemoSubscriptions(AccountType.PERSONAL, "demo@example.com");
+        assertFalse(loaded.isEmpty());
+        assertEquals(loaded.size(), service.getAllRecords().size());
     }
 
     @ParameterizedTest
@@ -179,27 +234,34 @@ class BackendRegressionTest {
     }
 
     @Test
-    void savingNewRecordImmediatelyUpdatesFindAllWithoutStaleCache() {
+    void savingNewRecordImmediatelyUpdatesFindAllAcrossRepositoryInstancesWithoutStaleCache() {
         Path db = dir.resolve("cache_test.db");
-        var repo = new SqliteFinancialRepository(db);
-        repo.setCurrentWorkspaceId("workspace-cache");
-        var service = new BudgetAnalysisService(repo, rates, new BigDecimal("5000"));
+        var writerRepo = new SqliteFinancialRepository(db);
+        writerRepo.setCurrentWorkspaceId("workspace-cache");
+        var pollingRepo = new SqliteFinancialRepository(db);
+        pollingRepo.setCurrentWorkspaceId("workspace-cache");
+        var service = new BudgetAnalysisService(writerRepo, rates, new BigDecimal("5000"));
 
-        // 1. Initial read populates cache
+        // 1. Initial read populates cache on both instances
         assertEquals(0, service.getAllRecords().size());
+        assertEquals(0, pollingRepo.findAll().size());
 
-        // 2. Add record
+        // 2. Add record via writerRepo
         var sub = monthly("YouTube Premium", "79.99");
         service.addRecord(sub);
 
-        // 3. Must be visible immediately on subsequent read
-        List<FinancialRecord> records = service.getAllRecords();
-        assertEquals(1, records.size());
-        assertEquals("YouTube Premium", records.get(0).getTitle());
+        // 3. Must be visible immediately on both writerRepo and pollingRepo (used by ReminderService)
+        assertEquals(1, service.getAllRecords().size());
+        assertEquals(1, pollingRepo.findAll().size());
+        assertEquals("YouTube Premium", pollingRepo.findAll().get(0).getTitle());
 
-        // 4. Update must be visible immediately
+        // 4. Update must be visible immediately across instances
         sub.setTitle("YouTube Premium Family");
+        sub.scheduleCancellationPlan(LocalDate.of(2026, 11, 15), 7, "Plan değişikliği");
         service.updateRecord(sub);
-        assertEquals("YouTube Premium Family", service.getAllRecords().get(0).getTitle());
+        Subscription polledSub = (Subscription) pollingRepo.findAll().get(0);
+        assertEquals("YouTube Premium Family", polledSub.getTitle());
+        assertTrue(polledSub.isCancellationPlanned());
+        assertEquals(7, polledSub.getReminderDaysBefore());
     }
 }

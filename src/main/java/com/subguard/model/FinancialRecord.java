@@ -12,7 +12,8 @@ import java.util.UUID;
 /**
  * Tüm finansal kayıtların (abonelikler ve tek seferlik harcamalar) soyut üst sınıfı (Abstract Class).
  * Kapsülleme (Encapsulation), Soyutlama (Abstraction) ve Exportable arayüzünü uygular.
- * Çalışma alanı izolasyonu (workspaceId) ve şirket departmanı (department) alanlarını destekler.
+ * Çalışma alanı izolasyonu (workspaceId), şirket departmanı (department) ve ödeme yöntemi/kart (paymentMethod)
+ * alanlarını destekler.
  */
 public abstract class FinancialRecord implements Exportable {
     private final String id;
@@ -23,6 +24,7 @@ public abstract class FinancialRecord implements Exportable {
     private final LocalDate createdAt;
     private String workspaceId = "default";
     private String department = "Genel";
+    private String paymentMethod = "Kredi Kartı";
 
     protected FinancialRecord(String title, BigDecimal baseAmount, Currency currency, Category category) {
         this(UUID.randomUUID().toString().substring(0, 8), title, baseAmount, currency, category, LocalDate.now());
@@ -36,6 +38,17 @@ public abstract class FinancialRecord implements Exportable {
         this.currency = Objects.requireNonNull(currency, "Para birimi boş olamaz");
         this.category = Objects.requireNonNull(category, "Kategori boş olamaz");
         this.createdAt = Objects.requireNonNull(createdAt, "Oluşturulma tarihi boş olamaz");
+    }
+
+    /**
+     * Çok Biçimlilik (Polymorphism): Her alt sınıf kendi aylık maliyet karşılığını hedef para biriminde hesaplar.
+     */
+    public BigDecimal calculateMonthlyCost(ExchangeRateProvider rateProvider, Currency targetCurrency) {
+        Currency target = targetCurrency == null ? Currency.TRY : targetCurrency;
+        if (target == Currency.TRY) {
+            return calculateMonthlyCostInTRY(rateProvider);
+        }
+        return rateProvider.convert(calculateMonthlyCostInTRY(rateProvider), Currency.TRY, target);
     }
 
     /**
@@ -110,16 +123,36 @@ public abstract class FinancialRecord implements Exportable {
         this.department = (department == null || department.isBlank()) ? "Genel" : department.trim();
     }
 
+    public String getPaymentMethod() {
+        return paymentMethod;
+    }
+
+    public void setPaymentMethod(String paymentMethod) {
+        this.paymentMethod = (paymentMethod == null || paymentMethod.isBlank()) ? "Kredi Kartı" : paymentMethod.trim();
+    }
+
+    private static String escapeCsv(String val) {
+        return "\"" + (val == null ? "" : val.replace("\"", "\"\"")) + "\"";
+    }
+
+    private static String escapeJson(String val) {
+        if (val == null) return "";
+        return val.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
     @Override
     public String toCsvRow() {
-        String escapedTitle = "\"" + title.replace("\"", "\"\"") + "\"";
         return String.join(",",
-                id,
-                escapedTitle,
-                getRecordTypeLabel(),
-                category.name(),
-                baseAmount.toPlainString(),
-                currency.name()
+                escapeCsv(id),
+                escapeCsv(title),
+                escapeCsv(getRecordTypeLabel()),
+                escapeCsv(category.name()),
+                escapeCsv(baseAmount.toPlainString()),
+                escapeCsv(currency.name())
         );
     }
 
@@ -127,7 +160,8 @@ public abstract class FinancialRecord implements Exportable {
     public String toJsonString() {
         return String.format(
                 "{\"id\":\"%s\",\"title\":\"%s\",\"type\":\"%s\",\"category\":\"%s\",\"amount\":%s,\"currency\":\"%s\"}",
-                id, title.replace("\"", "\\\""), getRecordTypeLabel(), category.name(), baseAmount.toPlainString(), currency.name()
+                escapeJson(id), escapeJson(title), escapeJson(getRecordTypeLabel()),
+                category.name(), baseAmount.toPlainString(), currency.name()
         );
     }
 
