@@ -15,7 +15,8 @@ import java.util.Properties;
 
 /**
  * Singleton Tasarım Deseni: Uygulama veri dizinini (AppData/Local/SubGuard),
- * kullanıcının aylık bütçe limitini, tema tercihini (DARK / LIGHT / SYSTEM),
+ * kullanıcının aylık bütçe limitini, tema tercihini
+ * (DARK / DARK_OBSIDIAN / DARK_EMERALD / LIGHT / LIGHT_WARM / LIGHT_NORDIC / SYSTEM),
  * dil tercihini (TR / EN / DE / FR / ES / RU), aktif çalışma alanı oturumunu ve TCMB döviz kurlarını
  * tek bir örnek üzerinden yerel diskte yönetir.
  */
@@ -152,26 +153,54 @@ public final class AppConfigManager {
     }
 
     public void setThemeMode(String mode) {
-        if (mode == null) mode = "DARK";
-        properties.setProperty("ui.theme.mode", mode.toUpperCase());
-        boolean resolvedDark = resolveDarkFromMode(mode.toUpperCase());
+        if (mode == null || mode.isBlank()) mode = "DARK";
+        String normalized = mode.trim().toUpperCase(java.util.Locale.ROOT);
+        properties.setProperty("ui.theme.mode", normalized);
+        boolean resolvedDark = resolveDarkFromMode(normalized);
         properties.setProperty("ui.theme.dark", String.valueOf(resolvedDark));
         saveConfig();
     }
 
     private boolean resolveDarkFromMode(String mode) {
-        if ("LIGHT".equalsIgnoreCase(mode)) {
+        if (mode == null || mode.isBlank()) {
+            return true;
+        }
+        String normalized = mode.trim().toUpperCase(java.util.Locale.ROOT);
+        if (normalized.startsWith("LIGHT")) {
             return false;
         }
-        if ("SYSTEM".equalsIgnoreCase(mode)) {
-            try {
-                Object winDark = Toolkit.getDefaultToolkit().getDesktopProperty("win.darkMode");
-                if (winDark instanceof Boolean b) {
-                    return b;
-                }
-            } catch (Exception ignored) {
-            }
+        if (normalized.startsWith("DARK")) {
             return true;
+        }
+        if ("SYSTEM".equalsIgnoreCase(normalized)) {
+            return detectSystemDarkMode();
+        }
+        return true;
+    }
+
+    private boolean detectSystemDarkMode() {
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+            if (os.contains("win")) {
+                Process process = new ProcessBuilder(
+                        "reg", "query",
+                        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                        "/v", "AppsUseLightTheme"
+                ).redirectErrorStream(true).start();
+                String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS);
+                if (output.contains("0x0")) {
+                    return true;
+                }
+                if (output.contains("0x1")) {
+                    return false;
+                }
+            }
+            Object winDark = Toolkit.getDefaultToolkit().getDesktopProperty("win.darkMode");
+            if (winDark instanceof Boolean b) {
+                return b;
+            }
+        } catch (Exception ignored) {
         }
         return true;
     }

@@ -1,6 +1,7 @@
 package com.subguard.model;
 
 import com.subguard.pattern.factory.FinancialRecordFactory;
+import com.subguard.util.I18n;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,6 +37,33 @@ public class ServicePreset implements Cloneable {
 
     public String getPlanName() {
         return planName;
+    }
+
+    public String getLocalizedPlanName() {
+        return I18n.trEn(planName, switch (planName) {
+            case "Temel Plan" -> "Basic Plan";
+            case "Standart Plan" -> "Standard Plan";
+            case "Özel 4K Plan" -> "Premium 4K Plan";
+            case "Bireysel" -> "Personal";
+            case "Öğrenci" -> "Student";
+            case "Türkiye Üyeliği" -> "Prime Membership";
+            case "Yıllık Üyelik" -> "Annual Membership";
+            case "Yıllık Plan" -> "Annual Plan";
+            case "Fotoğrafçılık Planı" -> "Photography Plan";
+            case "100 GB (Aylık)" -> "100 GB (Monthly)";
+            case "2 TB (Aylık)" -> "2 TB (Monthly)";
+            case "100 GB (Yıllık)" -> "100 GB (Annual)";
+            case "Deluxe (Yıllık)" -> "Deluxe (Annual)";
+            case "Aylık" -> "Monthly";
+            case "Kurumsal Ekip" -> "Enterprise Team";
+            case "All Products Pack (Kurumsal)" -> "All Products Pack (Enterprise)";
+            case "Pro Ekip Planı" -> "Pro Team Plan";
+            case "OpenAI Kurumsal" -> "OpenAI Enterprise";
+            case "Anthropic Kurumsal" -> "Anthropic Enterprise";
+            case "Aylık Sunucu & Altyapı" -> "Monthly Server & Cloud";
+            case "Pro Yıllık Lisans" -> "Pro Annual License";
+            default -> planName;
+        });
     }
 
     public BigDecimal getDefaultAmount() {
@@ -75,6 +103,6 @@ public class ServicePreset implements Cloneable {
     @Override
     public String toString() {
         return String.format("%s - %s (%.2f %s / %s)",
-                serviceName, planName, defaultAmount, currency.getSymbol(), cycle.getLabel());
+                serviceName, getLocalizedPlanName(), defaultAmount, currency.getSymbol(), cycle.getLabel());
     }
 }

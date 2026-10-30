@@ -1,5 +1,10 @@
 package com.subguard.repository;
 
+import com.subguard.core.port.AuditAndPriceHistoryPort;
+import com.subguard.core.port.AuditAndPricePort;
+import com.subguard.core.port.DepartmentBudgetPort;
+import com.subguard.core.port.PaymentLedgerPort;
+import com.subguard.core.port.SubscriptionPort;
 import com.subguard.exception.EntityNotFoundException;
 import com.subguard.model.*;
 import com.subguard.model.Currency;
@@ -10,11 +15,18 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Birim testler ve bellek içi işlemler için kullanılan Repository sınıfı.
- * Abonelik fiyat geçmişi, departman bütçe limitleri, gerçekleşen ödeme defteri ve
- * kurumsal denetim izini bellek içinde izler.
+ * Birim testler ve bellek içi işlemler için kullanılan Repository ve Clean Architecture
+ * Port adaptörü sınıfı. Abonelik fiyat geçmişi, departman bütçe limitleri, gerçekleşen
+ * ödeme defteri ve kurumsal denetim izini bellek içinde izler.
  */
-public class InMemoryFinancialRepository implements Repository<FinancialRecord, String> {
+public class InMemoryFinancialRepository implements
+        Repository<FinancialRecord, String>,
+        SubscriptionPort,
+        PaymentLedgerPort,
+        DepartmentBudgetPort,
+        AuditAndPriceHistoryPort,
+        AuditAndPricePort {
+
     private final Map<String, FinancialRecord> storage = new LinkedHashMap<>();
     private final List<PriceHistoryEntry> priceHistory = new ArrayList<>();
     private final Map<String, DepartmentBudget> departmentBudgets = new LinkedHashMap<>();
@@ -23,6 +35,11 @@ public class InMemoryFinancialRepository implements Repository<FinancialRecord, 
 
     @Override
     public FinancialRecord save(FinancialRecord entity) {
+        return save(entity, LocalDate.now(), "RECORD_UPDATE");
+    }
+
+    @Override
+    public FinancialRecord save(FinancialRecord entity, LocalDate priceEffectiveDate, String changeSource) {
         Objects.requireNonNull(entity, "Kaydedilecek nesne boş olamaz");
         FinancialRecord existing = storage.get(entity.getId());
         if (existing instanceof Subscription oldSub && entity instanceof Subscription newSub) {
@@ -34,8 +51,8 @@ public class InMemoryFinancialRepository implements Repository<FinancialRecord, 
                         oldSub.getBaseAmount(),
                         newSub.getBaseAmount(),
                         newSub.getCurrency(),
-                        LocalDate.now(),
-                        "RECORD_UPDATE"
+                        priceEffectiveDate == null ? LocalDate.now() : priceEffectiveDate,
+                        changeSource == null ? "RECORD_UPDATE" : changeSource
                 );
             }
         }
@@ -67,9 +84,7 @@ public class InMemoryFinancialRepository implements Repository<FinancialRecord, 
                     o.getId(), o.getTitle(), o.getBaseAmount(), o.getCurrency(),
                     o.getCategory(), o.getCreatedAt(), o.getPurchaseDate(), o.getVendor()
             );
-            copy.setWorkspaceId(o.getWorkspaceId());
-            copy.setDepartment(o.getDepartment());
-            copy.setPaymentMethod(o.getPaymentMethod());
+            copy.copyTaxAndSeatMetadataFrom(o);
             return copy;
         }
         return source;

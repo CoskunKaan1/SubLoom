@@ -20,11 +20,20 @@ public final class SystemTrayReminderNotifier implements Predicate<Reminder>, Au
         if (closed || !SystemTray.isSupported()) return false;
         try {
             if (icon == null) {
-                BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-                Graphics2D graphics = image.createGraphics();
-                graphics.setColor(new Color(50, 110, 220));
-                graphics.fillRoundRect(1, 1, 14, 14, 6, 6);
-                graphics.dispose();
+                BufferedImage image = null;
+                try (java.io.InputStream is = SystemTrayReminderNotifier.class.getResourceAsStream("/logos/subloom.png")) {
+                    if (is != null) {
+                        image = javax.imageio.ImageIO.read(is);
+                    }
+                } catch (Exception ignored) {
+                }
+                if (image == null) {
+                    image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D graphics = image.createGraphics();
+                    graphics.setColor(new Color(50, 110, 220));
+                    graphics.fillRoundRect(1, 1, 14, 14, 6, 6);
+                    graphics.dispose();
+                }
                 icon = new TrayIcon(image, "SubLoom");
                 icon.setImageAutoSize(true);
                 SystemTray.getSystemTray().add(icon);

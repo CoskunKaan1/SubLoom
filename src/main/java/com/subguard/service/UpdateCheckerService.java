@@ -1,5 +1,6 @@
 package com.subguard.service;
 
+import com.subguard.util.I18n;
 import java.util.logging.Logger;
 
 import java.net.URI;
@@ -17,8 +18,8 @@ import java.util.regex.Pattern;
 public final class UpdateCheckerService {
 
     private static final Logger LOGGER = Logger.getLogger(UpdateCheckerService.class.getName());
-    public static final String CURRENT_VERSION = "2.1.0";
-    public static final String DISTRIBUTION_CHANNEL = "Microsoft Store / Enterprise Edition";
+    public static final String CURRENT_VERSION = "2.5.0";
+    public static final String DISTRIBUTION_CHANNEL = "Windows Desktop / Microsoft Store Edition";
     private static final String GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/subloom/subloom/releases/latest";
     private static final Pattern TAG_PATTERN = Pattern.compile("\"tag_name\"\\s*:\\s*\"v?([^\"]+)\"");
 
@@ -36,10 +37,14 @@ public final class UpdateCheckerService {
 
     public static UpdateCheckResult checkForUpdates() {
         List<String> defaultHighlights = List.of(
-                "30+ popüler servis için vektörel marka avatarları ve Ctrl+K Hızlı Komut Paleti",
-                "7x6 interaktif aylık ödeme takvimi ızgarası ve gerçekleşen ödeme defteri (Payment Ledger)",
-                "AES-256-GCM şifreli yedekleme (.enc), kurumsal denetim izi (Audit Log) ve çalışan offboarding",
-                "Fatura tarayıcıda akıllı fiyat artışı tespiti ve 16-sayfa Kurumsal Yönetici Özeti PDF raporu"
+                I18n.trEn("30+ popüler servis için vektörel marka avatarları ve Ctrl+K Hızlı Komut Paleti",
+                        "Vector brand avatars for 30+ popular services and Ctrl+K Command Palette"),
+                I18n.trEn("7x6 interaktif aylık ödeme takvimi ızgarası ve gerçekleşen ödeme defteri (Payment Ledger)",
+                        "7x6 interactive monthly billing calendar grid and realized Payment Ledger"),
+                I18n.trEn("AES-256-GCM şifreli yedekleme (.enc), kurumsal denetim izi (Audit Log) ve çalışan offboarding",
+                        "AES-256-GCM encrypted backup (.enc), corporate Audit Log, and employee offboarding"),
+                I18n.trEn("Fatura tarayıcıda akıllı fiyat artışı tespiti ve 16-sayfa Kurumsal Yönetici Özeti PDF raporu",
+                        "Smart price increase detection in invoice scanner and Executive Summary PDF report")
         );
         try {
             HttpClient client = HttpClient.newBuilder()

@@ -43,6 +43,7 @@ public class WelcomeAuthFrame {
     private StackPane contentHolder;
 
     // Hesap oluşturma sihirbazı durumu
+    private int currentViewStep = 0;
     private AccountType selectedAccountType = AccountType.PERSONAL;
     private TextField fullNameField;
     private TextField emailField;
@@ -145,7 +146,9 @@ public class WelcomeAuthFrame {
         stage.setMaximized(false);
 
         rootPane = new BorderPane();
+        rootPane.getStyleClass().add("root-pane");
         contentHolder = new StackPane();
+        contentHolder.getStyleClass().add("root-pane");
 
         ScrollPane mainScroll = new ScrollPane(contentHolder);
         mainScroll.setFitToWidth(true);
@@ -170,12 +173,54 @@ public class WelcomeAuthFrame {
             ThemePalette.applyFxTheme(stage.getScene());
         }
 
+        String savedName = fullNameField != null ? fullNameField.getText() : null;
+        String savedEmail = emailField != null ? emailField.getText() : null;
+        String savedCompany = companyWorkspaceField != null ? companyWorkspaceField.getText() : null;
+        String savedPwd = passwordField != null ? passwordField.getText() : null;
+        String savedPwdConfirm = passwordConfirmField != null ? passwordConfirmField.getText() : null;
+        Currency savedCurrency = defaultCurrencyCombo != null ? defaultCurrencyCombo.getValue() : null;
+        boolean savedTerms = termsCheckBox != null && termsCheckBox.isSelected();
+        boolean savedPrivacy = privacyCheckBox != null && privacyCheckBox.isSelected();
+        boolean savedCompTerms = companyTermsCheckBox != null && companyTermsCheckBox.isSelected();
+        boolean savedOptUpdates = optionalUpdatesCheckBox != null && optionalUpdatesCheckBox.isSelected();
+
         rootPane.setTop(createTopBar());
 
         if (openWizardDirectly) {
             showWizardStep1(true);
-        } else {
-            showUbuntuAccountChooser(false);
+            return;
+        }
+        switch (currentViewStep) {
+            case 1 -> showWizardStep1(false);
+            case 2 -> {
+                showWizardStep2(false);
+                if (savedName != null && fullNameField != null) fullNameField.setText(savedName);
+                if (savedEmail != null && emailField != null) emailField.setText(savedEmail);
+                if (savedCompany != null && companyWorkspaceField != null) companyWorkspaceField.setText(savedCompany);
+                if (savedPwd != null && passwordField != null) passwordField.setText(savedPwd);
+                if (savedPwdConfirm != null && passwordConfirmField != null) passwordConfirmField.setText(savedPwdConfirm);
+                if (savedCurrency != null && defaultCurrencyCombo != null) defaultCurrencyCombo.setValue(savedCurrency);
+            }
+            case 3 -> {
+                if (fullNameField == null) fullNameField = new TextField();
+                if (emailField == null) emailField = new TextField();
+                if (companyWorkspaceField == null) companyWorkspaceField = new TextField();
+                if (passwordField == null) passwordField = new PasswordField();
+                if (passwordConfirmField == null) passwordConfirmField = new PasswordField();
+                if (savedName != null) fullNameField.setText(savedName);
+                if (savedEmail != null) emailField.setText(savedEmail);
+                if (savedCompany != null) companyWorkspaceField.setText(savedCompany);
+                if (savedPwd != null) passwordField.setText(savedPwd);
+                if (savedPwdConfirm != null) passwordConfirmField.setText(savedPwdConfirm);
+                if (savedCurrency != null && defaultCurrencyCombo != null) defaultCurrencyCombo.setValue(savedCurrency);
+                showWizardStep3();
+                if (termsCheckBox != null) termsCheckBox.setSelected(savedTerms);
+                if (privacyCheckBox != null) privacyCheckBox.setSelected(savedPrivacy);
+                if (companyTermsCheckBox != null) companyTermsCheckBox.setSelected(savedCompTerms);
+                if (optionalUpdatesCheckBox != null) optionalUpdatesCheckBox.setSelected(savedOptUpdates);
+                updateCreateButtonState();
+            }
+            default -> showUbuntuAccountChooser(false);
         }
     }
 
@@ -188,14 +233,12 @@ public class WelcomeAuthFrame {
         HBox brandBox = new HBox(10);
         brandBox.setAlignment(Pos.CENTER_LEFT);
 
-        StackPane logoBadge = new StackPane(FxIcons.layersLogo(20, Color.WHITE));
-        logoBadge.setPrefSize(34, 34);
-        logoBadge.setStyle("-fx-background-color: " + ThemePalette.toHex(ThemePalette.primary()) + "; -fx-background-radius: 10px;");
+        StackPane logoBadge = FxIcons.createBrandBadge(34);
 
         Label lblBrand = new Label("SubLoom");
         lblBrand.getStyleClass().add("sg-title-lg");
 
-        Label lblVer = new Label("v2.0");
+        Label lblVer = new Label("v2.5");
         lblVer.getStyleClass().add("pill-badge-primary");
 
         brandBox.getChildren().addAll(logoBadge, lblBrand, lblVer);
@@ -221,21 +264,45 @@ public class WelcomeAuthFrame {
             langMenu.getItems().add(item);
         }
 
-        Button themeBtn = new Button(
-                ThemePalette.isDark() ? I18n.trEn("Açık Mod", "Light") : I18n.trEn("Koyu Mod", "Dark"),
+        String currentMode = AppConfigManager.getInstance().getThemeMode();
+        String themeBadgeLabel = "SYSTEM".equalsIgnoreCase(currentMode)
+                ? I18n.trEn("Sistem Teması", "System Theme")
+                : switch (ThemePalette.getActivePreset()) {
+                    case DARK_OBSIDIAN -> I18n.trEn("Obsidyen Karbon", "Obsidian Carbon");
+                    case DARK_EMERALD -> I18n.trEn("Zümrüt Gece", "Emerald Night");
+                    case LIGHT -> I18n.trEn("Açık Mod", "Crisp Daylight");
+                    case LIGHT_WARM -> I18n.trEn("Sıcak Fildişi", "Warm Ivory");
+                    case LIGHT_NORDIC -> I18n.trEn("Kuzey Buzulu", "Nordic Breeze");
+                    default -> I18n.trEn("Koyu Mod", "Midnight Slate");
+                };
+
+        MenuButton themeBtn = new MenuButton(
+                themeBadgeLabel,
                 ThemePalette.isDark()
-                        ? FxIcons.sun(15, ThemePalette.fxWarning())
-                        : FxIcons.moon(15, ThemePalette.fxPrimary())
+                        ? FxIcons.moon(15, ThemePalette.fxPrimary())
+                        : FxIcons.sun(15, ThemePalette.fxWarning())
         );
         themeBtn.getStyleClass().add("btn-secondary");
         themeBtn.setMinWidth(Region.USE_PREF_SIZE);
-        FxAnimations.attachButtonMicroInteraction(themeBtn);
-        themeBtn.setOnAction(e -> {
-            boolean nextDark = !ThemePalette.isDark();
-            AppConfigManager.getInstance().setThemePreference(nextDark ? "DARK" : "LIGHT");
-            ThemePalette.applyLookAndFeel(nextDark);
-            rebuildUI(false);
-        });
+        String[][] themeEntries = {
+                {"DARK", I18n.trEn("Karanlık Tema (Midnight Slate)", "Dark Theme (Midnight Slate)")},
+                {"DARK_OBSIDIAN", I18n.trEn("Karanlık Tema — Obsidyen Karbon (OLED)", "Dark Theme — Obsidian Carbon (OLED)")},
+                {"DARK_EMERALD", I18n.trEn("Karanlık Tema — Zümrüt Gece (Emerald Night)", "Dark Theme — Emerald Night (Nordic Pine)")},
+                {"LIGHT", I18n.trEn("Açık Tema (Crisp Daylight Slate)", "Light Theme (Crisp Daylight Slate)")},
+                {"LIGHT_WARM", I18n.trEn("Açık Tema — Sıcak Fildişi (Warm Ivory)", "Light Theme — Warm Ivory (Paper & Amber)")},
+                {"LIGHT_NORDIC", I18n.trEn("Açık Tema — Kuzey Buzulu (Nordic Breeze)", "Light Theme — Nordic Breeze (Glacier & Ocean)")},
+                {"SYSTEM", I18n.trEn("Sistem Temasını İzle (Windows Ayarı)", "Follow System Theme (OS Setting)")}
+        };
+        for (String[] entry : themeEntries) {
+            String modeCode = entry[0];
+            MenuItem mi = new MenuItem(entry[1]);
+            mi.setOnAction(ev -> {
+                AppConfigManager.getInstance().setThemePreference(modeCode);
+                ThemePalette.applyLookAndFeel(modeCode);
+                rebuildUI(false);
+            });
+            themeBtn.getItems().add(mi);
+        }
 
         rightActions.getChildren().addAll(langMenu, themeBtn);
         bar.getChildren().addAll(brandBox, spacer, rightActions);
@@ -243,6 +310,7 @@ public class WelcomeAuthFrame {
     }
 
     private void showUbuntuAccountChooser(boolean animateBack) {
+        this.currentViewStep = 0;
         VBox outer = new VBox(20);
         outer.setAlignment(Pos.CENTER);
         outer.setPadding(new Insets(24, 24, 24, 24));
@@ -250,12 +318,7 @@ public class WelcomeAuthFrame {
         VBox headerBox = new VBox(6);
         headerBox.setAlignment(Pos.CENTER);
 
-        StackPane heroIcon = new StackPane(FxIcons.layersLogo(28, ThemePalette.fxPrimary()));
-        heroIcon.setPrefSize(56, 56);
-        heroIcon.setMaxSize(56, 56);
-        heroIcon.setStyle("-fx-background-color: " + ThemePalette.rgbaCss(ThemePalette.primary(), 0.14)
-                + "; -fx-background-radius: 16px; -fx-border-color: " + ThemePalette.rgbaCss(ThemePalette.primary(), 0.35)
-                + "; -fx-border-radius: 16px;");
+        StackPane heroIcon = FxIcons.createBrandBadge(56);
 
         Label title = new Label(I18n.trEn("Hoş Geldiniz", "Welcome Back"));
         title.getStyleClass().add("sg-title-xl");
@@ -291,7 +354,6 @@ public class WelcomeAuthFrame {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.setMaxWidth(WIDGET_WIDTH + 24);
-        scroll.setStyle("-fx-background-color: transparent; -fx-background: transparent;");
         VBox.setVgrow(scroll, Priority.SOMETIMES);
 
         outer.getChildren().addAll(headerBox, scroll);
@@ -317,6 +379,7 @@ public class WelcomeAuthFrame {
         }
         confirm.setTitle(I18n.trEn("Hesabı Kaldır", "Remove Account"));
         confirm.setHeaderText(I18n.trEn("Hesabı Kaldır", "Remove Account"));
+        ThemePalette.styleDialog(confirm);
 
         Optional<ButtonType> res = confirm.showAndWait();
         if (res.isPresent() && res.get() == ButtonType.YES) {
@@ -353,7 +416,7 @@ public class WelcomeAuthFrame {
                 + "; -fx-background-radius: 999px; -fx-border-color: " + ThemePalette.rgbaCss(accentAwt, 0.45)
                 + "; -fx-border-radius: 999px;");
 
-        String displayTitle = isCompany ? account.getWorkspaceName() : account.getDisplayName();
+        String displayTitle = isCompany ? I18n.translateWorkspaceName(account.getWorkspaceName()) : account.getDisplayName();
         Label initialsLbl = new Label(extractInitials(displayTitle));
         initialsLbl.setStyle("-fx-font-weight: bold; -fx-font-size: 15px; -fx-text-fill: " + ThemePalette.toHex(accentAwt) + ";");
         avatar.getChildren().add(initialsLbl);
@@ -436,7 +499,7 @@ public class WelcomeAuthFrame {
                 passField.requestFocus();
                 return;
             }
-            Optional<UserAccount> verified = accountRepository.authenticate(account.getEmail(), pwd);
+            Optional<UserAccount> verified = accountRepository.authenticate(account.getId(), pwd);
             if (verified.isEmpty()) {
                 errorLbl.setText(I18n.trEn("Hatalı parola, tekrar deneyin.", "Incorrect password."));
                 errorLbl.setVisible(true);
@@ -446,6 +509,10 @@ public class WelcomeAuthFrame {
                 return;
             }
             UserAccount authAcc = verified.get();
+            if (!authAcc.isTutorialCompleted()) {
+                authAcc.setTutorialCompleted(true);
+                accountRepository.updateAccount(authAcc);
+            }
             AppConfigManager.getInstance().setRememberSession(rememberCheck.isSelected());
             AppConfigManager.getInstance().setActiveAccountId(authAcc.getId());
             if (stage != null) {
@@ -547,6 +614,7 @@ public class WelcomeAuthFrame {
     }
 
     private void showWizardStep1(boolean forward) {
+        this.currentViewStep = 1;
         VBox container = new VBox(18);
         container.setAlignment(Pos.CENTER);
         container.setPadding(new Insets(20, 28, 24, 28));
@@ -694,6 +762,7 @@ public class WelcomeAuthFrame {
     }
 
     private void showWizardStep2(boolean forward) {
+        this.currentViewStep = 2;
         VBox outer = new VBox(16);
         outer.setAlignment(Pos.CENTER);
         outer.setPadding(new Insets(20, 28, 20, 28));
@@ -760,7 +829,7 @@ public class WelcomeAuthFrame {
         grid.add(emailBox, 0, row++, 2, 1);
 
         passwordField = new PasswordField();
-        passwordField.setPromptText(I18n.trEn("En az 4 karakter", "Min 4 characters"));
+        passwordField.setPromptText(I18n.trEn("En az 8 karakter (Büyük/küçük harf, sayı, özel karakter)", "Min 8 chars (Upper, lower, digit, special)"));
         passwordConfirmField = new PasswordField();
         passwordConfirmField.setPromptText(I18n.trEn("Parolayı tekrar girin", "Repeat password"));
 
@@ -826,8 +895,11 @@ public class WelcomeAuthFrame {
             showStep2Error(I18n.trEn("Lütfen geçerli bir e-posta adresi girin.", "Please enter a valid email address."));
             return;
         }
-        if (pwd == null || pwd.length() < 4) {
-            showStep2Error(I18n.trEn("Parola en az 4 karakter olmalıdır.", "Password must be at least 4 characters."));
+        if (!com.subguard.service.AccountSecurityService.isPasswordCompliant(pwd)) {
+            showStep2Error(I18n.trEn(
+                    "Parola en az 8 karakter olmalı; büyük harf, küçük harf, sayı ve özel karakter içermelidir.",
+                    "Password must be at least 8 characters and include uppercase, lowercase, digit, and special character."
+            ));
             return;
         }
         if (!pwd.equals(pwdConfirm)) {
@@ -845,6 +917,7 @@ public class WelcomeAuthFrame {
     }
 
     private void showWizardStep3() {
+        this.currentViewStep = 3;
         VBox outer = new VBox(16);
         outer.setAlignment(Pos.CENTER);
         outer.setPadding(new Insets(18, 28, 22, 28));

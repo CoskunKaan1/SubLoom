@@ -46,6 +46,7 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
     private final VBox priceHistoryContainer = new VBox(8);
     private final VBox fxContainer = new VBox(8);
     private final VBox deptOrAccountContainer = new VBox(8);
+    private final java.util.List<Runnable> headerRefreshTasks = new java.util.ArrayList<>();
 
     public AnalyticsChartPanel(BudgetAnalysisService budgetService) {
         super(0);
@@ -53,26 +54,26 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
         setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
         VBox card1 = createAnalyticsCard(
-                I18n.trEn("KATEGORİ BAZLI DAĞILIM & EN YÜKSEK GİDERLER", "CATEGORY BREAKDOWN & TOP EXPENSES"),
-                I18n.trEn("Kategoriye tıklayarak abonelik listesini filtreleyebilirsiniz (Drill-Down)",
+                () -> I18n.trEn("KATEGORİ BAZLI DAĞILIM & EN YÜKSEK GİDERLER", "CATEGORY BREAKDOWN & TOP EXPENSES"),
+                () -> I18n.trEn("Kategoriye tıklayarak abonelik listesini filtreleyebilirsiniz (Drill-Down)",
                         "Click any category to filter the subscription list (Drill-Down)"),
                 catContainer);
 
         VBox card2 = createAnalyticsCard(
-                I18n.trEn("FİYAT ARTIŞI VE MALİYET DEĞİŞİMİ ANALİZİ", "PRICE INCREASE & COST EVOLUTION ANALYSIS"),
-                I18n.trEn("Son 3 / 6 / 12 ay ve ilk kayıttan bugüne nominal & yüzdesel maliyet değişimi",
+                () -> I18n.trEn("FİYAT ARTIŞI VE MALİYET DEĞİŞİMİ ANALİZİ", "PRICE INCREASE & COST EVOLUTION ANALYSIS"),
+                () -> I18n.trEn("Son 3 / 6 / 12 ay ve ilk kayıttan bugüne nominal & yüzdesel maliyet değişimi",
                         "3 / 6 / 12-month and initial-to-current nominal & percentage cost change"),
                 priceHistoryContainer);
 
         VBox card3 = createAnalyticsCard(
-                I18n.trEn("KUR RİSKİ VE DÖVİZ MARUZİYETİ ANALİZİ", "FX RISK & CURRENCY EXPOSURE ANALYSIS"),
-                I18n.trEn("Mevcut abonelik yükümlülüklerinin para birimi dağılımı ve döviz maruziyeti",
+                () -> I18n.trEn("KUR RİSKİ VE DÖVİZ MARUZİYETİ ANALİZİ", "FX RISK & CURRENCY EXPOSURE ANALYSIS"),
+                () -> I18n.trEn("Mevcut abonelik yükümlülüklerinin para birimi dağılımı ve döviz maruziyeti",
                         "Currency distribution of current subscription obligations and FX exposure"),
                 fxContainer);
 
         VBox card4 = createAnalyticsCard(
-                I18n.trEn("DEPARTMAN BÜTÇELERİ VE ÖDEME YÖNTEMİ KIRILIMI", "DEPARTMENT BUDGETS & PAYMENT METHOD BREAKDOWN"),
-                I18n.trEn("Departman bütçe kullanımı, kalan limitler ve ödeme yöntemi/hesap dağılımı",
+                () -> I18n.trEn("DEPARTMAN BÜTÇELERİ VE ÖDEME YÖNTEMİ KIRILIMI", "DEPARTMENT BUDGETS & PAYMENT METHOD BREAKDOWN"),
+                () -> I18n.trEn("Departman bütçe kullanımı, kalan limitler ve ödeme yöntemi/hesap dağılımı",
                         "Department budget utilization, remaining limits, and payment method breakdown"),
                 deptOrAccountContainer);
 
@@ -104,18 +105,24 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
         this.onDepartmentDrillDown = onDepartmentDrillDown;
     }
 
-    private VBox createAnalyticsCard(String title, String subtitle, VBox contentBox) {
+    private VBox createAnalyticsCard(java.util.function.Supplier<String> titleSupplier,
+                                     java.util.function.Supplier<String> subtitleSupplier,
+                                     VBox contentBox) {
         VBox card = new VBox(10);
         card.getStyleClass().add("surface-card");
         card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
         VBox header = new VBox(2);
-        Label lblT = new Label(title);
+        Label lblT = new Label(titleSupplier.get());
         lblT.getStyleClass().add("section-title");
         lblT.setWrapText(true);
-        Label lblS = new Label(subtitle);
+        Label lblS = new Label(subtitleSupplier.get());
         lblS.getStyleClass().add("page-subtitle");
         lblS.setWrapText(true);
+        headerRefreshTasks.add(() -> {
+            lblT.setText(titleSupplier.get());
+            lblS.setText(subtitleSupplier.get());
+        });
         header.getChildren().addAll(lblT, lblS);
 
         ScrollPane scroll = new ScrollPane(contentBox);
@@ -131,6 +138,9 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
     }
 
     public void refreshCharts() {
+        for (Runnable r : headerRefreshTasks) {
+            r.run();
+        }
         populateCategoryAndTopChart();
         populatePriceHistoryAnalysisChart();
         populateFxExposureChart();
@@ -257,7 +267,7 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
                 double ratio = cost.doubleValue() / maxCost.doubleValue();
                 String hex = ThemePalette.toHex(ThemePalette.categoryColor(rec.getCategory()));
                 catContainer.getChildren().add(makeMetricBarRow(
-                        rank + ". " + rec.getTitle() + " (" + rec.getPaymentMethod() + ")",
+                        rank + ". " + rec.getTitle() + " (" + I18n.translatePaymentMethod(rec.getPaymentMethod()) + ")",
                         I18n.formatAmount(cost, baseSym),
                         ratio, hex
                 ));
@@ -481,6 +491,7 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
         List<DepartmentBudgetSummary> deptSummaries = budgetService.getDepartmentBudgetSummaries();
         if (!deptSummaries.isEmpty()) {
             for (DepartmentBudgetSummary ds : deptSummaries) {
+                String deptDisplay = I18n.translateDepartment(ds.department());
                 VBox rowBox;
                 if (ds.hasBudgetLimit()) {
                     double ratio = ds.usagePercent().doubleValue() / 100.0;
@@ -501,14 +512,14 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
                             I18n.formatAmount(ds.budgetLimitInBaseCurrency(), baseSym),
                             ds.usagePercent().toPlainString(),
                             statusText);
-                    rowBox = makeMetricBarRow(ds.department() + " ↗", rightText, ratio, hex);
+                    rowBox = makeMetricBarRow(deptDisplay + " ↗", rightText, ratio, hex);
                 } else {
                     BigDecimal total = budgetService.calculateTotalMonthlyCost();
                     double ratio = total.compareTo(BigDecimal.ZERO) > 0
                             ? ds.monthlySpendInBaseCurrency().doubleValue() / total.doubleValue()
                             : 0.0;
                     rowBox = makeMetricBarRow(
-                            ds.department() + " ↗",
+                            deptDisplay + " ↗",
                             I18n.formatAmount(ds.monthlySpendInBaseCurrency(), baseSym),
                             ratio,
                             ThemePalette.toHex(ThemePalette.primary())
@@ -516,7 +527,7 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
                 }
                 rowBox.setStyle("-fx-cursor: hand;");
                 Tooltip.install(rowBox, new Tooltip(
-                        ds.department() + " — " + I18n.trEn("Tıklayarak bu departmanı filtreleyin.", "Click to filter by this department.")
+                        deptDisplay + " — " + I18n.trEn("Tıklayarak bu departmanı filtreleyin.", "Click to filter by this department.")
                 ));
                 rowBox.setOnMouseClicked(e -> {
                     if (onDepartmentDrillDown != null) {
@@ -551,7 +562,7 @@ public class AnalyticsChartPanel extends VBox implements BudgetObserver {
             double ratio = val.doubleValue() / total.doubleValue();
             int pct = (int) Math.round(ratio * 100);
             deptOrAccountContainer.getChildren().add(makeMetricBarRow(
-                    entry.getKey() + " (%" + pct + ")",
+                    I18n.translatePaymentMethod(entry.getKey()) + " (%" + pct + ")",
                     I18n.formatAmount(val, baseSym),
                     ratio, hexColors[idx % hexColors.length]
             ));

@@ -49,6 +49,10 @@ public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver
     private final VBox advisorListContainer = new VBox(8);
     private final Label lblTotalSavingsBanner = new Label();
     private final Label lblRealizedLedgerBanner = new Label();
+    private final Label lblCalTitle = new Label();
+    private final Label lblCalSub = new Label();
+    private final Label lblAdvTitle = new Label();
+    private final Label lblAdvSub = new Label();
 
     public SmartAdvisorAndCalendarPanel(BudgetAnalysisService budgetService, Runnable onDataModifiedCallback) {
         super(0);
@@ -80,14 +84,14 @@ public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver
         headerRow.setAlignment(Pos.CENTER_LEFT);
 
         VBox header = new VBox(2);
-        Label title = new Label(I18n.trEn("ÖDEME TAKVİMİ & TAHSİLAT DEFTERİ", "BILLING CALENDAR & PAYMENT LEDGER"));
-        title.getStyleClass().add("section-title");
-        title.setWrapText(true);
-        Label sub = new Label(I18n.trEn("Aylık ızgara takvim, yaklaşan tahsilatlar ve gerçekleşen ödeme kayıtları",
+        lblCalTitle.setText(I18n.trEn("ÖDEME TAKVİMİ & TAHSİLAT DEFTERİ", "BILLING CALENDAR & PAYMENT LEDGER"));
+        lblCalTitle.getStyleClass().add("section-title");
+        lblCalTitle.setWrapText(true);
+        lblCalSub.setText(I18n.trEn("Aylık ızgara takvim, yaklaşan tahsilatlar ve gerçekleşen ödeme kayıtları",
                 "Monthly calendar grid, upcoming bills, and realized payment ledger"));
-        sub.getStyleClass().add("page-subtitle");
-        sub.setWrapText(true);
-        header.getChildren().addAll(title, sub);
+        lblCalSub.getStyleClass().add("page-subtitle");
+        lblCalSub.setWrapText(true);
+        header.getChildren().addAll(lblCalTitle, lblCalSub);
         HBox.setHgrow(header, Priority.ALWAYS);
 
         Button btnPrevMonth = new Button("◀");
@@ -141,20 +145,20 @@ public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver
         card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
         VBox header = new VBox(6);
-        Label title = new Label(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
-        title.getStyleClass().add("section-title");
-        title.setWrapText(true);
-        Label sub = new Label(I18n.trEn("Gerçek katalog yıllık fiyatlarına dayalı tasarruf fırsatları ve çakışan kategori uyarıları",
+        lblAdvTitle.setText(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
+        lblAdvTitle.getStyleClass().add("section-title");
+        lblAdvTitle.setWrapText(true);
+        lblAdvSub.setText(I18n.trEn("Gerçek katalog yıllık fiyatlarına dayalı tasarruf fırsatları ve çakışan kategori uyarıları",
                 "Catalog-verified annual plan savings opportunities and overlapping category warnings"));
-        sub.getStyleClass().add("page-subtitle");
-        sub.setWrapText(true);
+        lblAdvSub.getStyleClass().add("page-subtitle");
+        lblAdvSub.setWrapText(true);
 
         lblTotalSavingsBanner.getStyleClass().add("badge-success");
         lblTotalSavingsBanner.setMaxWidth(Double.MAX_VALUE);
         lblTotalSavingsBanner.setWrapText(true);
         lblTotalSavingsBanner.setPadding(new Insets(8, 12, 8, 12));
 
-        header.getChildren().addAll(title, sub, lblTotalSavingsBanner);
+        header.getChildren().addAll(lblAdvTitle, lblAdvSub, lblTotalSavingsBanner);
 
         ScrollPane scroll = new ScrollPane(advisorListContainer);
         scroll.setFitToWidth(true);
@@ -169,6 +173,12 @@ public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver
     }
 
     public final void refreshContent() {
+        lblCalTitle.setText(I18n.trEn("ÖDEME TAKVİMİ & TAHSİLAT DEFTERİ", "BILLING CALENDAR & PAYMENT LEDGER"));
+        lblCalSub.setText(I18n.trEn("Aylık ızgara takvim, yaklaşan tahsilatlar ve gerçekleşen ödeme kayıtları",
+                "Monthly calendar grid, upcoming bills, and realized payment ledger"));
+        lblAdvTitle.setText(I18n.trEn("AKILLI TASARRUF & OPTİMİZASYON DANIŞMANI", "SMART SAVINGS & OPTIMIZATION ADVISOR"));
+        lblAdvSub.setText(I18n.trEn("Gerçek katalog yıllık fiyatlarına dayalı tasarruf fırsatları ve çakışan kategori uyarıları",
+                "Catalog-verified annual plan savings opportunities and overlapping category warnings"));
         populateMonthCalendarGrid();
         populateUpcomingCalendar();
         populateAdvisorRecommendations();
@@ -281,6 +291,46 @@ public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver
 
         List<Subscription> plannedCancellations = budgetService.getPlannedCancellations();
         List<Subscription> upcoming = budgetService.getUpcomingSubscriptions(today, 30);
+        List<Subscription> noticeWindowSubs = budgetService.getAllRecords().stream()
+                .filter(Subscription.class::isInstance)
+                .map(Subscription.class::cast)
+                .filter(s -> s.isWithinContractNoticeWindow(today))
+                .toList();
+
+        if (!noticeWindowSubs.isEmpty()) {
+            Label lblNoticeSec = new Label(I18n.trEn(
+                    "⏳ SÖZLEŞME YENİLEME İHBAR SÜRESİ YAKLAŞANLAR (" + noticeWindowSubs.size() + ")",
+                    "⏳ APPROACHING CONTRACT NOTICE DEADLINES (" + noticeWindowSubs.size() + ")"
+            ));
+            lblNoticeSec.getStyleClass().add("badge-danger");
+            lblNoticeSec.setWrapText(true);
+            upcomingListContainer.getChildren().add(lblNoticeSec);
+
+            for (Subscription nSub : noticeWindowSubs) {
+                HBox nCard = new HBox(12);
+                nCard.getStyleClass().add("elevated-card");
+                nCard.setAlignment(Pos.CENTER_LEFT);
+                StackPane icon = FxIcons.createServiceBrandAvatar(
+                        nSub.getTitle(), 30, ThemePalette.fxCategoryColor(nSub.getCategory()));
+                VBox nMid = new VBox(2);
+                HBox.setHgrow(nMid, Priority.ALWAYS);
+                LocalDate deadline = nSub.getContractNoticeDeadlineDate(today);
+                long dLeft = nSub.getDaysUntilContractNoticeDeadline(today);
+                Label lT = new Label(nSub.getTitle() + "  •  " + I18n.trEn("Son İhbar Tarihi: ", "Notice Deadline: ") + deadline);
+                lT.getStyleClass().add("section-title");
+                Label lM = new Label(I18n.trEn(
+                        "Yenileme: " + nSub.getNextBillingDate(today) + " (" + nSub.getContractNoticeDays() + " gün önceden bildirim şartı • "
+                                + (dLeft < 0 ? "Süre geçti!" : dLeft + " gün kaldı") + ")",
+                        "Renewal: " + nSub.getNextBillingDate(today) + " (" + nSub.getContractNoticeDays() + "d prior notice required • "
+                                + (dLeft < 0 ? "Deadline passed!" : dLeft + "d left") + ")"
+                ));
+                lM.getStyleClass().add("card-metric-sub");
+                lM.setWrapText(true);
+                nMid.getChildren().addAll(lT, lM);
+                nCard.getChildren().addAll(icon, nMid);
+                upcomingListContainer.getChildren().add(nCard);
+            }
+        }
 
         if (!plannedCancellations.isEmpty()) {
             Label lblPlannedSec = new Label(I18n.trEn(
@@ -383,7 +433,7 @@ public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver
             titleAndBadge.getChildren().addAll(badge, lblName);
 
             Label lblMeta = new Label(I18n.trEn("Tahsilat: ", "Billing: ") + nextDate
-                    + "  |  " + sub.getPaymentMethod()
+                    + "  |  " + I18n.translatePaymentMethod(sub.getPaymentMethod())
                     + (sub.getAssociatedEmail().isBlank() ? "" : "  |  " + sub.getAssociatedEmail()));
             lblMeta.getStyleClass().add("card-metric-sub");
             lblMeta.setWrapText(true);
@@ -432,7 +482,7 @@ public class SmartAdvisorAndCalendarPanel extends HBox implements BudgetObserver
 
                 VBox lInfo = new VBox(2);
                 HBox.setHgrow(lInfo, Priority.ALWAYS);
-                Label lTitle = new Label("✓ " + pe.getSubscriptionTitle() + " (" + pe.getPaymentMethod() + ")");
+                Label lTitle = new Label("✓ " + pe.getSubscriptionTitle() + " (" + I18n.translatePaymentMethod(pe.getPaymentMethod()) + ")");
                 lTitle.setStyle("-fx-font-weight: 700; -fx-font-size: 12px;");
                 lTitle.setWrapText(true);
                 Label lDate = new Label(I18n.formatDate(pe.getPaymentDate()));

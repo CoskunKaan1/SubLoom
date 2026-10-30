@@ -3,10 +3,14 @@ package com.subguard.service;
 import com.subguard.exception.CurrencyConversionException;
 import com.subguard.model.Currency;
 import com.subguard.pattern.strategy.ExchangeRateProvider;
+import com.subguard.pattern.strategy.FixedExchangeRateProvider;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Döviz kuru dönüşümlerini merkezi ve güvenli şekilde yürüten servis.
@@ -15,8 +19,11 @@ import java.util.Objects;
  */
 public class CurrencyConversionService {
 
+    private static final FixedExchangeRateProvider SAFE_FALLBACK_RATES = new FixedExchangeRateProvider();
+
     private ExchangeRateProvider rateProvider;
     private final boolean strictMode;
+    private final List<String> conversionWarnings = new CopyOnWriteArrayList<>();
 
     public CurrencyConversionService(ExchangeRateProvider rateProvider) {
         this(rateProvider, true);
@@ -95,15 +102,36 @@ public class CurrencyConversionService {
 
     /**
      * UI bileşenlerinde hata durumunda güvenli geri dönüş (fallback) ile dönüşüm yapar.
+     * Farklı para birimleri arasında asla 1:1 nominal tutar döndürmez; birincil sağlayıcıda
+     * kur eksikse {@link FixedExchangeRateProvider} yedek kur tablosuna başvurur ve uyarı kaydeder.
      */
     public BigDecimal convertSafe(BigDecimal amount, Currency from, Currency to) {
+        if (amount == null) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (from == null || to == null) {
+            conversionWarnings.add("Eksik para birimi bilgisi nedeniyle dönüşüm yapılamadı.");
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (from == to) {
+            return amount.setScale(2, RoundingMode.HALF_UP);
+        }
         try {
             return convert(amount, from, to);
         } catch (CurrencyConversionException ex) {
-            if (amount == null) {
-                return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            String warn = String.format("Canlı kur bulunamadı (%s -> %s), yedek referans kuru kullanıldı.", from.name(), to.name());
+            if (!conversionWarnings.contains(warn)) {
+                conversionWarnings.add(warn);
             }
-            return amount.setScale(2, RoundingMode.HALF_UP);
+            return SAFE_FALLBACK_RATES.convert(amount, from, to).setScale(2, RoundingMode.HALF_UP);
         }
+    }
+
+    public List<String> getConversionWarnings() {
+        return Collections.unmodifiableList(conversionWarnings);
+    }
+
+    public void clearConversionWarnings() {
+        conversionWarnings.clear();
     }
 }

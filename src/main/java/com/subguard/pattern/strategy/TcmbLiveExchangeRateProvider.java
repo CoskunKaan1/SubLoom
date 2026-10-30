@@ -39,6 +39,7 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
     private boolean liveFetched = false;
     private boolean loadedFromDiskCache = false;
     private String lastUpdatedTime = "Varsayılan Kur";
+    private String bulletinDate = "";
     private Instant lastFetchInstant = Instant.EPOCH;
 
     public TcmbLiveExchangeRateProvider() {
@@ -88,7 +89,12 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
                 parseTcmbXml(response.body());
                 liveFetched = true;
                 lastFetchInstant = Instant.now();
-                lastUpdatedTime = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"));
+                String fetchTimestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"));
+                if (bulletinDate != null && !bulletinDate.isBlank()) {
+                    lastUpdatedTime = "Bülten: " + bulletinDate + " • Çekim: " + fetchTimestamp;
+                } else {
+                    lastUpdatedTime = fetchTimestamp;
+                }
                 persistRatesToDisk();
                 return true;
             }
@@ -110,7 +116,7 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
         config.saveLastRateUpdateTimestamp(lastUpdatedTime);
     }
 
-    private void parseTcmbXml(String xmlContent) throws Exception {
+    public void parseTcmbXml(String xmlContent) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false);
@@ -120,7 +126,17 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
 
         DocumentBuilder builder = factory.newDocumentBuilder();
         Document doc = builder.parse(new ByteArrayInputStream(xmlContent.getBytes(StandardCharsets.UTF_8)));
-        doc.getDocumentElement().normalize();
+        Element root = doc.getDocumentElement();
+        root.normalize();
+
+        String tarihAttr = root.getAttribute("Tarih");
+        if (tarihAttr == null || tarihAttr.isBlank()) {
+            tarihAttr = root.getAttribute("Date");
+        }
+        if (tarihAttr != null && !tarihAttr.isBlank()) {
+            this.bulletinDate = tarihAttr.trim();
+            this.lastUpdatedTime = "Bülten: " + this.bulletinDate;
+        }
 
         NodeList currencyNodes = doc.getElementsByTagName("Currency");
         for (int i = 0; i < currencyNodes.getLength(); i++) {
@@ -187,6 +203,10 @@ public class TcmbLiveExchangeRateProvider implements ExchangeRateProvider {
 
     public String getLastUpdatedTime() {
         return lastUpdatedTime;
+    }
+
+    public String getBulletinDate() {
+        return bulletinDate;
     }
 
     @Override

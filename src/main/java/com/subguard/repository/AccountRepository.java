@@ -71,7 +71,8 @@ public class AccountRepository {
 
             if (accountCount == 0 && recordCount > 0) {
                 String salt = AccountSecurityService.generateSalt();
-                String hash = AccountSecurityService.hashPassword("1234", salt);
+                String generatedPwd = AccountSecurityService.generateCompliantPassword();
+                String hash = AccountSecurityService.hashPassword(generatedPwd, salt);
                 UserAccount legacyAccount = new UserAccount(
                         LEGACY_COMPANY_WORKSPACE_ID,
                         AccountType.COMPANY,
@@ -282,9 +283,7 @@ public class AccountRepository {
                                        String defaultCurrencyCode,
                                        String timeZone,
                                        List<AgreementAcceptance> rawAcceptances) {
-        if (rawPassword == null || rawPassword.length() < 4) {
-            throw new IllegalArgumentException("Şifre en az 4 karakter olmalıdır.");
-        }
+        AccountSecurityService.validatePasswordStrength(rawPassword);
         String salt = AccountSecurityService.generateSalt();
         String hash = AccountSecurityService.hashPassword(rawPassword, salt);
         Currency currency = Currency.TRY;
@@ -320,17 +319,25 @@ public class AccountRepository {
     public Optional<UserAccount> authenticate(String accountIdOrEmail, String rawPassword) {
         if (accountIdOrEmail == null || accountIdOrEmail.isBlank()) return Optional.empty();
         Optional<UserAccount> opt = findById(accountIdOrEmail);
-        if (opt.isEmpty()) {
-            opt = findByEmail(accountIdOrEmail);
+        if (opt.isPresent()) {
+            UserAccount acc = opt.get();
+            if (AccountSecurityService.verifyPassword(rawPassword, acc.getPasswordHash(), acc.getPasswordSalt())) {
+                return Optional.of(acc);
+            }
+            return Optional.empty();
         }
-        if (opt.isEmpty()) return Optional.empty();
-        UserAccount acc = opt.get();
-        if (AccountSecurityService.verifyPassword(rawPassword, acc.getPasswordHash(), acc.getPasswordSalt())) {
-            return Optional.of(acc);
+
+        String normalized = accountIdOrEmail.trim().toLowerCase(Locale.ROOT);
+        List<UserAccount> matching = findAll().stream()
+                .filter(a -> a.getEmail().equalsIgnoreCase(normalized))
+                .toList();
+
+        for (UserAccount acc : matching) {
+            if (AccountSecurityService.verifyPassword(rawPassword, acc.getPasswordHash(), acc.getPasswordSalt())) {
+                return Optional.of(acc);
+            }
         }
-        if (LEGACY_COMPANY_WORKSPACE_ID.equals(acc.getId()) && "subguard".equals(rawPassword)) {
-            return Optional.of(acc);
-        }
+
         return Optional.empty();
     }
 
@@ -420,6 +427,35 @@ public class AccountRepository {
                 rs.getString("time_zone"),
                 rs.getInt("tutorial_completed") == 1,
                 rs.getString("created_at")
+        );
+    }
+
+    /**
+     * Bireysel kullanıcılar için parola girme sürtünmesi olmadan arka planda
+     * standart politikaya uygun (büyük/küçük harf, rakam, özel karakter, 16 karakter)
+     * kriptografik parolayla şifrelenmiş hızlı kişisel çalışma alanı oluşturur.
+     */
+    public UserAccount createOrGetQuickStartPersonalAccount() {
+        Optional<UserAccount> existing = findAll().stream()
+                .filter(UserAccount::isPersonalAccount)
+                .findFirst();
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        String autoPassword = AccountSecurityService.generateCompliantPassword();
+        List<AgreementAcceptance> acceptances = new ArrayList<>();
+        for (ContractDocument doc : LegalContractService.getContractsForAccountType(AccountType.PERSONAL)) {
+            acceptances.add(new AgreementAcceptance(null, doc.code(), doc.version(), doc.mandatory()));
+        }
+        return registerAccount(
+                AccountType.PERSONAL,
+                "Kişisel Kullanıcı",
+                "kisisel@subloom.local",
+                autoPassword,
+                "Kişisel Çalışma Alanım",
+                Currency.TRY.name(),
+                "Europe/Istanbul",
+                acceptances
         );
     }
 }

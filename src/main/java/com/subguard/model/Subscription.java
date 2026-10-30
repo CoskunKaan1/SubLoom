@@ -15,8 +15,9 @@ import java.util.stream.Collectors;
 
 /**
  * Düzenli tekrarlanan abonelikleri temsil eden soyut alt sınıf (Abstract Subclass).
- * İptal planlama, yenileme/iptal hatırlatıcıları, şirket lisans koltuk takibi ve
- * atanmış çalışan e-postaları (assignedMembers / Offboarding) yönetimini destekler.
+ * İptal planlama, yenileme/iptal hatırlatıcıları, kurumsal sözleşme yenileme ihbar süresi
+ * (contractNoticeDays), şirket lisans koltuk takibi ve atanmış çalışan e-postaları
+ * (assignedMembers / Offboarding) yönetimini destekler.
  */
 public abstract class Subscription extends FinancialRecord implements Billable {
     private LocalDate billingStartDate;
@@ -24,11 +25,12 @@ public abstract class Subscription extends FinancialRecord implements Billable {
     private String associatedEmail;
     private final BillingCycle billingCycle;
 
-    // İptal Planlama ve Hatırlatıcı Alanları
+    // İptal Planlama, Hatırlatıcı ve Kurumsal Sözleşme İhbar Süresi Alanları
     private boolean cancellationPlanned = false;
     private LocalDate plannedCancellationDate = null;
     private String cancellationReason = "";
     private int reminderDaysBefore = 3;
+    private int contractNoticeDays = 0;
 
     // Şirket Yönetimi: Lisans Koltuğu ve Çalışan Atama (Offboarding) Alanları
     private int licenseTotalSeats = 1;
@@ -130,6 +132,53 @@ public abstract class Subscription extends FinancialRecord implements Billable {
         this.reminderDaysBefore = Math.max(0, Math.min(60, reminderDaysBefore));
     }
 
+    /**
+     * Kurumsal sözleşmelerde otomatik yenileme öncesi iptal/fesih ihbar süresi (gün).
+     * Örneğin 30 gün ise, yenileme tarihinden en geç 30 gün önce bildirim yapılmalıdır.
+     */
+    public int getContractNoticeDays() {
+        return contractNoticeDays;
+    }
+
+    public void setContractNoticeDays(int contractNoticeDays) {
+        this.contractNoticeDays = Math.max(0, Math.min(180, contractNoticeDays));
+    }
+
+    /**
+     * Yenileme tarihinden {@link #contractNoticeDays} kadar önceki son fesih/ihbar bildirim tarihini döndürür.
+     */
+    public LocalDate getContractNoticeDeadlineDate(LocalDate referenceDate) {
+        LocalDate ref = referenceDate == null ? LocalDate.now() : referenceDate;
+        LocalDate nextBilling = getNextBillingDate(ref);
+        if (contractNoticeDays <= 0) {
+            return nextBilling;
+        }
+        return nextBilling.minusDays(contractNoticeDays);
+    }
+
+    /**
+     * Son sözleşme fesih/ihbar tarihine kalan gün sayısını döndürür.
+     */
+    public long getDaysUntilContractNoticeDeadline(LocalDate referenceDate) {
+        if (!active) {
+            return -1;
+        }
+        LocalDate ref = referenceDate == null ? LocalDate.now() : referenceDate;
+        return ChronoUnit.DAYS.between(ref, getContractNoticeDeadlineDate(ref));
+    }
+
+    /**
+     * Kurumsal sözleşmenin ihbar süresine 14 gün veya daha az kaldığını (veya ihbar penceresine girildiğini) belirtir.
+     */
+    public boolean isWithinContractNoticeWindow(LocalDate referenceDate) {
+        if (!active || cancellationPlanned || contractNoticeDays <= 0) {
+            return false;
+        }
+        LocalDate ref = referenceDate == null ? LocalDate.now() : referenceDate;
+        long daysUntilBilling = getDaysUntilNextBilling(ref);
+        return daysUntilBilling >= 0 && daysUntilBilling <= (contractNoticeDays + 14L);
+    }
+
     public int getLicenseTotalSeats() {
         return licenseTotalSeats;
     }
@@ -173,6 +222,27 @@ public abstract class Subscription extends FinancialRecord implements Billable {
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .collect(Collectors.toList());
+    }
+
+    public boolean assignMemberToSeat(String memberEmail) {
+        if (memberEmail == null || memberEmail.isBlank()) {
+            return false;
+        }
+        String cleaned = memberEmail.trim();
+        List<String> current = new ArrayList<>(getAssignedMemberList());
+        boolean exists = current.stream().anyMatch(m -> m.equalsIgnoreCase(cleaned));
+        if (exists) {
+            return false;
+        }
+        current.add(cleaned);
+        this.assignedMembers = String.join(", ", current);
+        if (current.size() > this.licenseTotalSeats) {
+            this.licenseTotalSeats = current.size();
+        }
+        if (this.licenseUsedSeats < current.size()) {
+            this.licenseUsedSeats = Math.min(this.licenseTotalSeats, Math.max(this.licenseUsedSeats + 1, current.size()));
+        }
+        return true;
     }
 
     public boolean hasAssignedMember(String query) {
@@ -226,13 +296,12 @@ public abstract class Subscription extends FinancialRecord implements Billable {
 
     public void copyExtendedMetadataFrom(Subscription other) {
         if (other == null) return;
-        this.setWorkspaceId(other.getWorkspaceId());
-        this.setDepartment(other.getDepartment());
-        this.setPaymentMethod(other.getPaymentMethod());
+        copyTaxAndSeatMetadataFrom(other);
         this.setCancellationPlanned(other.isCancellationPlanned());
         this.setPlannedCancellationDate(other.getPlannedCancellationDate());
         this.setCancellationReason(other.getCancellationReason());
         this.setReminderDaysBefore(other.getReminderDaysBefore());
+        this.setContractNoticeDays(other.getContractNoticeDays());
         this.setLicenseTotalSeats(other.getLicenseTotalSeats());
         this.setLicenseUsedSeats(other.getLicenseUsedSeats());
         this.setAssignedMembers(other.getAssignedMembers());

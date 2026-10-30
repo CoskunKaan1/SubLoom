@@ -44,7 +44,7 @@ public class AnnualSubscription extends Subscription {
     }
 
     public BigDecimal getEffectiveAnnualAmount() {
-        return getBaseAmount()
+        return getEffectiveBaseAmount()
                 .multiply(HUNDRED.subtract(discountPercent))
                 .divide(HUNDRED, 2, RoundingMode.HALF_UP);
     }

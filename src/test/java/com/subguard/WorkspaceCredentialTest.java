@@ -55,7 +55,7 @@ class WorkspaceCredentialTest {
         Path db = dir.resolve("subguard.db");
         new SqliteFinancialRepository(db);
         var repo = new AccountRepository(db);
-        var account = repo.registerAccount(AccountType.PERSONAL, "Tester", "test@example.com", "LongPassword123",
+        var account = repo.registerAccount(AccountType.PERSONAL, "Tester", "test@example.com", "LongPassword123!",
                 "Test", "TRY", "Europe/Istanbul", List.of(
                         new AgreementAcceptance(null, LegalContractService.TERMS_OF_USE, LegalContractService.CURRENT_VERSION, true),
                         new AgreementAcceptance(null, LegalContractService.PRIVACY_POLICY, LegalContractService.CURRENT_VERSION, true)));

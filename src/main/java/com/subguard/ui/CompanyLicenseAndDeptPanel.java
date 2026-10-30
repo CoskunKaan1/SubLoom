@@ -51,6 +51,14 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
     private final Label lblLicenseSummaryBanner = new Label();
     private final TextField txtEmployeeOffboardingSearch = new TextField();
 
+    private final Label lblLeftTitle = new Label();
+    private final Label lblLeftSub = new Label();
+    private final Button btnOffboardAll = new Button();
+    private final Label lblRightTitle = new Label();
+    private final Label lblRightSub = new Label();
+    private final Button btnSetDeptBudget = new Button();
+    private final Button btnExportPdf = new Button();
+
     public CompanyLicenseAndDeptPanel(BudgetAnalysisService budgetService, Runnable onDataModified) {
         super(0);
         this.budgetService = budgetService;
@@ -88,13 +96,13 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
         card.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
         VBox header = new VBox(6);
-        Label title = new Label(I18n.trEn("LİSANS KOLTUKLARI & ÇALIŞAN OFFBOARDING", "LICENSE SEATS & EMPLOYEE OFFBOARDING"));
-        title.getStyleClass().add("section-title");
-        title.setWrapText(true);
-        Label sub = new Label(I18n.trEn("Koltuk kapasitesi, atıl koltuk maliyeti ve işten ayrılan çalışanların lisanslarını tek tıkla kaldırma",
+        lblLeftTitle.setText(I18n.trEn("LİSANS KOLTUKLARI & ÇALIŞAN OFFBOARDING", "LICENSE SEATS & EMPLOYEE OFFBOARDING"));
+        lblLeftTitle.getStyleClass().add("section-title");
+        lblLeftTitle.setWrapText(true);
+        lblLeftSub.setText(I18n.trEn("Koltuk kapasitesi, atıl koltuk maliyeti ve işten ayrılan çalışanların lisanslarını tek tıkla kaldırma",
                 "Seat capacity, idle seat cost, and 1-click employee license offboarding"));
-        sub.getStyleClass().add("page-subtitle");
-        sub.setWrapText(true);
+        lblLeftSub.getStyleClass().add("page-subtitle");
+        lblLeftSub.setWrapText(true);
 
         lblLicenseSummaryBanner.getStyleClass().add("badge-info");
         lblLicenseSummaryBanner.setMaxWidth(Double.MAX_VALUE);
@@ -111,7 +119,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
         HBox.setHgrow(txtEmployeeOffboardingSearch, Priority.ALWAYS);
         txtEmployeeOffboardingSearch.textProperty().addListener((obs, o, n) -> populateLicenses());
 
-        Button btnOffboardAll = new Button(I18n.trEn("Tüm Lisanslardan Çıkar", "Offboard Employee"));
+        btnOffboardAll.setText(I18n.trEn("Tüm Lisanslardan Çıkar", "Offboard Employee"));
         btnOffboardAll.getStyleClass().add("btn-danger");
         btnOffboardAll.setMinWidth(Region.USE_PREF_SIZE);
         btnOffboardAll.setOnAction(e -> {
@@ -128,11 +136,12 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
                             "Removed '" + query.trim() + "' from " + removedCount + " subscriptions and updated seat counts.")
                             : I18n.trEn("Bu e-postaya atanmış aktif lisans bulunamadı.", "No active licenses assigned to this email."),
                     ButtonType.OK);
+            ThemePalette.styleDialog(info);
             info.showAndWait();
         });
 
         offboardBar.getChildren().addAll(txtEmployeeOffboardingSearch, btnOffboardAll);
-        header.getChildren().addAll(title, sub, lblLicenseSummaryBanner, offboardBar);
+        header.getChildren().addAll(lblLeftTitle, lblLeftSub, lblLicenseSummaryBanner, offboardBar);
 
         ScrollPane scroll = new ScrollPane(licenseListContainer);
         scroll.setFitToWidth(true);
@@ -150,25 +159,25 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
         VBox headerBox = new VBox(8);
 
         VBox headerText = new VBox(3);
-        Label title = new Label(I18n.trEn("DEPARTMAN MALİYETLERİ VE BÜTÇE LİMİTLERİ", "DEPARTMENT COSTS & BUDGET LIMITS"));
-        title.getStyleClass().add("section-title");
-        title.setWrapText(true);
-        Label sub = new Label(I18n.trEn("Departman bazlı aylık harcama, atanmış bütçe limiti, kullanım yüzdesi ve aşım durumu",
+        lblRightTitle.setText(I18n.trEn("DEPARTMAN MALİYETLERİ VE BÜTÇE LİMİTLERİ", "DEPARTMENT COSTS & BUDGET LIMITS"));
+        lblRightTitle.getStyleClass().add("section-title");
+        lblRightTitle.setWrapText(true);
+        lblRightSub.setText(I18n.trEn("Departman bazlı aylık harcama, atanmış bütçe limiti, kullanım yüzdesi ve aşım durumu",
                 "Department monthly spend, assigned budget limit, usage percentage, and overrun status"));
-        sub.getStyleClass().add("page-subtitle");
-        sub.setWrapText(true);
-        headerText.getChildren().addAll(title, sub);
+        lblRightSub.getStyleClass().add("page-subtitle");
+        lblRightSub.setWrapText(true);
+        headerText.getChildren().addAll(lblRightTitle, lblRightSub);
 
         FlowPane btnBar = new FlowPane(8, 8);
         btnBar.setAlignment(Pos.CENTER_LEFT);
 
-        Button btnSetDeptBudget = new Button(I18n.trEn("Departman Bütçesi Belirle", "Set Department Budget"));
+        btnSetDeptBudget.setText(I18n.trEn("Departman Bütçesi Belirle", "Set Department Budget"));
         btnSetDeptBudget.getStyleClass().add("btn-primary");
         btnSetDeptBudget.setMinWidth(Region.USE_PREF_SIZE);
         FxAnimations.attachButtonMicroInteraction(btnSetDeptBudget);
         btnSetDeptBudget.setOnAction(e -> promptSetDepartmentBudget(null));
 
-        Button btnExportPdf = new Button(I18n.trEn("Yönetici Özeti PDF İndir", "Export Executive PDF"));
+        btnExportPdf.setText(I18n.trEn("Yönetici Özeti PDF İndir", "Export Executive PDF"));
         btnExportPdf.getStyleClass().add("btn-secondary");
         btnExportPdf.setMinWidth(Region.USE_PREF_SIZE);
         FxAnimations.attachButtonMicroInteraction(btnExportPdf);
@@ -190,6 +199,19 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
     }
 
     public final void refreshContent() {
+        lblLeftTitle.setText(I18n.trEn("LİSANS KOLTUKLARI & ÇALIŞAN OFFBOARDING", "LICENSE SEATS & EMPLOYEE OFFBOARDING"));
+        lblLeftSub.setText(I18n.trEn("Koltuk kapasitesi, atıl koltuk maliyeti ve işten ayrılan çalışanların lisanslarını tek tıkla kaldırma",
+                "Seat capacity, idle seat cost, and 1-click employee license offboarding"));
+        txtEmployeeOffboardingSearch.setPromptText(I18n.trEn(
+                "Çalışan e-postası ara (örn: ahmet@sirket.com)...",
+                "Search employee email for offboarding (e.g. john@company.com)..."
+        ));
+        btnOffboardAll.setText(I18n.trEn("Tüm Lisanslardan Çıkar", "Offboard Employee"));
+        lblRightTitle.setText(I18n.trEn("DEPARTMAN MALİYETLERİ VE BÜTÇE LİMİTLERİ", "DEPARTMENT COSTS & BUDGET LIMITS"));
+        lblRightSub.setText(I18n.trEn("Departman bazlı aylık harcama, atanmış bütçe limiti, kullanım yüzdesi ve aşım durumu",
+                "Department monthly spend, assigned budget limit, usage percentage, and overrun status"));
+        btnSetDeptBudget.setText(I18n.trEn("Departman Bütçesi Belirle", "Set Department Budget"));
+        btnExportPdf.setText(I18n.trEn("Yönetici Özeti PDF İndir", "Export Executive PDF"));
         populateLicenses();
         populateDepartments();
     }
@@ -256,7 +278,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
             VBox mid = new VBox(3);
             HBox.setHgrow(mid, Priority.ALWAYS);
 
-            Label lblName = new Label(sub.getTitle() + "  •  " + sub.getDepartment());
+            Label lblName = new Label(sub.getTitle() + "  •  " + I18n.translateDepartment(sub.getDepartment()));
             lblName.getStyleClass().add("section-title");
             lblName.setWrapText(true);
 
@@ -268,14 +290,29 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
             String membersInfo = sub.getAssignedMembers() == null || sub.getAssignedMembers().isBlank()
                     ? ""
                     : "  |  " + I18n.trEn("Üyeler: ", "Members: ") + sub.getAssignedMembers();
+            String noticeInfo = sub.getContractNoticeDays() > 0
+                    ? "  |  " + I18n.trEn(
+                            "⏳ İhbar: " + sub.getContractNoticeDays() + " gün (Son Bildirim: " + sub.getContractNoticeDeadlineDate(LocalDate.now()) + ")",
+                            "⏳ Notice: " + sub.getContractNoticeDays() + "d (Deadline: " + sub.getContractNoticeDeadlineDate(LocalDate.now()) + ")")
+                    : "";
 
             Label lblMeta = new Label(I18n.trEn(
-                    String.format("Doluluk: %%%d  |  Koltuk Başı: %s/ay%s", pct, I18n.formatAmount(perSeatBase, baseSym), membersInfo),
-                    String.format("Utilization: %d%%  |  Cost/Seat: %s/mo%s", pct, I18n.formatAmount(perSeatBase, baseSym), membersInfo)
+                    String.format("Doluluk: %%%d  |  Koltuk Başı: %s/ay%s%s", pct, I18n.formatAmount(perSeatBase, baseSym), membersInfo, noticeInfo),
+                    String.format("Utilization: %d%%  |  Cost/Seat: %s/mo%s%s", pct, I18n.formatAmount(perSeatBase, baseSym), membersInfo, noticeInfo)
             ));
             lblMeta.getStyleClass().add("card-metric-sub");
             lblMeta.setWrapText(true);
             mid.getChildren().addAll(lblName, lblMeta);
+            if (sub.isWithinContractNoticeWindow(LocalDate.now())) {
+                long daysLeft = sub.getDaysUntilContractNoticeDeadline(LocalDate.now());
+                Label lblNoticeWarn = new Label(daysLeft < 0
+                        ? I18n.trEn("⚠ Sözleşme fesih ihbar tarihi geçti! (" + sub.getContractNoticeDeadlineDate(LocalDate.now()) + ")",
+                                    "⚠ Contract notice deadline passed! (" + sub.getContractNoticeDeadlineDate(LocalDate.now()) + ")")
+                        : I18n.trEn("⏳ Sözleşme fesih ihbar son tarihine " + daysLeft + " gün kaldı (" + sub.getContractNoticeDeadlineDate(LocalDate.now()) + ")",
+                                    "⏳ " + daysLeft + " days left until contract notice deadline (" + sub.getContractNoticeDeadlineDate(LocalDate.now()) + ")"));
+                lblNoticeWarn.getStyleClass().add(daysLeft <= 3 ? "badge-danger" : "badge-warning");
+                mid.getChildren().add(lblNoticeWarn);
+            }
 
             VBox rightCol = new VBox(5);
             rightCol.setAlignment(Pos.CENTER_RIGHT);
@@ -322,9 +359,63 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
 
         TextField txtTotal = new TextField(String.valueOf(sub.getLicenseTotalSeats()));
         TextField txtUsed = new TextField(String.valueOf(sub.getLicenseUsedSeats()));
+        TextField txtNoticeDays = new TextField(String.valueOf(sub.getContractNoticeDays()));
+        txtNoticeDays.setPromptText("0, 15, 30, 60...");
         TextField txtMembers = new TextField(sub.getAssignedMembers());
         txtMembers.setPromptText("ahmet@sirket.com, ayse@sirket.com");
-        txtMembers.setPrefWidth(260);
+        txtMembers.setPrefWidth(280);
+
+        FlowPane memberChips = new FlowPane(6, 6);
+        memberChips.setMaxWidth(280);
+        Runnable refreshChips = new Runnable() {
+            @Override
+            public void run() {
+                memberChips.getChildren().clear();
+                String raw = txtMembers.getText();
+                if (raw == null || raw.isBlank()) return;
+                for (String email : raw.split("[,;\n]+")) {
+                    String cl = email.trim();
+                    if (cl.isEmpty()) continue;
+                    Button chip = new Button(cl + " ✕");
+                    chip.getStyleClass().add("btn-secondary");
+                    chip.setStyle("-fx-font-size: 10.5px; -fx-padding: 2 8 2 8;");
+                    chip.setOnAction(ev -> {
+                        java.util.List<String> list = new java.util.ArrayList<>();
+                        for (String part : txtMembers.getText().split("[,;\n]+")) {
+                            String p = part.trim();
+                            if (!p.isEmpty() && !p.equalsIgnoreCase(cl)) list.add(p);
+                        }
+                        txtMembers.setText(String.join(", ", list));
+                        run();
+                    });
+                    memberChips.getChildren().add(chip);
+                }
+            }
+        };
+        refreshChips.run();
+
+        HBox quickAddRow = new HBox(6);
+        TextField txtNewMember = new TextField();
+        txtNewMember.setPromptText(I18n.trEn("Yeni çalışan e-postası...", "New employee email..."));
+        HBox.setHgrow(txtNewMember, Priority.ALWAYS);
+        Button btnAddMember = new Button(I18n.trEn("+ Koltuk Ata", "+ Assign Seat"));
+        btnAddMember.getStyleClass().add("btn-tinted-primary");
+        btnAddMember.setOnAction(ev -> {
+            String candidate = txtNewMember.getText() == null ? "" : txtNewMember.getText().trim();
+            if (!candidate.isEmpty()) {
+                String current = txtMembers.getText() == null ? "" : txtMembers.getText().trim();
+                txtMembers.setText(current.isEmpty() ? candidate : current + ", " + candidate);
+                txtNewMember.clear();
+                refreshChips.run();
+                int memberCount = memberChips.getChildren().size();
+                try {
+                    int u = Integer.parseInt(txtUsed.getText().trim());
+                    if (memberCount > u) txtUsed.setText(String.valueOf(memberCount));
+                } catch (Exception ignored) {
+                }
+            }
+        });
+        quickAddRow.getChildren().addAll(txtNewMember, btnAddMember);
 
         grid.add(new Label(I18n.trEn("Departman / Ekip:", "Department / Team:")), 0, 0);
         grid.add(cmbDept, 1, 0);
@@ -332,17 +423,24 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
         grid.add(txtTotal, 1, 1);
         grid.add(new Label(I18n.trEn("Kullanılan Lisans Koltuğu:", "Used License Seats:")), 0, 2);
         grid.add(txtUsed, 1, 2);
-        grid.add(new Label(I18n.trEn("Atanan Çalışan E-postaları:", "Assigned Employee Emails:")), 0, 3);
-        grid.add(txtMembers, 1, 3);
+        grid.add(new Label(I18n.trEn("Sözleşme İhbar Süresi (Gün):", "Contract Notice Period (Days):")), 0, 3);
+        grid.add(txtNoticeDays, 1, 3);
+        grid.add(new Label(I18n.trEn("Atanan Çalışan E-postaları:", "Assigned Employee Emails:")), 0, 4);
+        grid.add(txtMembers, 1, 4);
+        grid.add(new Label(I18n.trEn("Hızlı Koltuk Ata / Çıkar:", "Quick Seat Assign / Remove:")), 0, 5);
+        VBox assignBox = new VBox(6, quickAddRow, memberChips);
+        grid.add(assignBox, 1, 5);
 
         dialog.getDialogPane().setContent(grid);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        ThemePalette.styleDialog(dialog);
 
         Optional<ButtonType> res = dialog.showAndWait();
         if (res.isPresent() && res.get() == ButtonType.OK) {
             try {
                 int total = Integer.parseInt(txtTotal.getText().trim());
                 int used = Integer.parseInt(txtUsed.getText().trim());
+                int noticeDays = txtNoticeDays.getText().isBlank() ? 0 : Integer.parseInt(txtNoticeDays.getText().trim());
                 String selectedDept = cmbDept.getEditor().getText() != null && !cmbDept.getEditor().getText().isBlank()
                         ? cmbDept.getEditor().getText().trim()
                         : cmbDept.getValue();
@@ -351,6 +449,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
                 }
                 sub.setLicenseTotalSeats(total);
                 sub.setLicenseUsedSeats(used);
+                sub.setContractNoticeDays(noticeDays);
                 sub.setAssignedMembers(txtMembers.getText());
                 budgetService.updateRecord(sub);
                 if (onDataModified != null) onDataModified.run();
@@ -359,6 +458,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
                 Alert err = new Alert(Alert.AlertType.ERROR,
                         I18n.trEn("Lütfen geçerli tam sayılar girin.", "Please enter valid integer seat counts."),
                         ButtonType.OK);
+                ThemePalette.styleDialog(err);
                 err.showAndWait();
             }
         }
@@ -418,6 +518,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
         ButtonType removeType = new ButtonType(I18n.trEn("Limiti Kaldır", "Remove Limit"), ButtonBar.ButtonData.LEFT);
         dialog.getDialogPane().setContent(grid);
         dialog.getDialogPane().getButtonTypes().addAll(removeType, ButtonType.OK, ButtonType.CANCEL);
+        ThemePalette.styleDialog(dialog);
 
         Optional<ButtonType> res = dialog.showAndWait();
         if (res.isEmpty() || res.get() == ButtonType.CANCEL) {
@@ -447,6 +548,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
             Alert err = new Alert(Alert.AlertType.ERROR,
                     I18n.trEn("Lütfen 0'dan büyük geçerli bir bütçe tutarı girin.", "Please enter a valid positive budget amount."),
                     ButtonType.OK);
+            ThemePalette.styleDialog(err);
             err.showAndWait();
         }
     }
@@ -468,11 +570,13 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
                     I18n.trEn("Yönetici Özeti PDF raporu başarıyla oluşturuldu:\n", "Executive Summary PDF report created:\n")
                             + target.getAbsolutePath(),
                     ButtonType.OK);
+            ThemePalette.styleDialog(ok);
             ok.showAndWait();
         } catch (Exception ex) {
             Alert err = new Alert(Alert.AlertType.ERROR,
                     I18n.trEn("PDF raporu oluşturulurken hata oluştu: ", "Failed to generate PDF report: ") + ex.getMessage(),
                     ButtonType.OK);
+            ThemePalette.styleDialog(err);
             err.showAndWait();
         }
     }
@@ -539,7 +643,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
                 dot.setMaxSize(10, 10);
                 String hex = ThemePalette.toHex(sliceCol);
                 dot.setStyle("-fx-background-color: " + hex + "; -fx-background-radius: 3px;");
-                Label lName = new Label(entry.getKey() + " (%" + pct.toPlainString() + ") — " + I18n.formatAmount(val, baseSym));
+                Label lName = new Label(I18n.translateDepartment(entry.getKey()) + " (%" + pct.toPlainString() + ") — " + I18n.formatAmount(val, baseSym));
                 lName.setStyle("-fx-font-weight: 700; -fx-font-size: 11.5px;");
                 lName.setWrapText(true);
                 legRow.getChildren().addAll(dot, lName);
@@ -565,6 +669,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
 
         for (DepartmentBudgetSummary summary : summaries) {
             String deptName = summary.department();
+            String deptDisplay = I18n.translateDepartment(deptName);
             BigDecimal monthlyCost = summary.monthlySpendInBaseCurrency();
             BigDecimal annualCost = monthlyCost.multiply(new BigDecimal("12")).setScale(2, RoundingMode.HALF_UP);
 
@@ -572,7 +677,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
             itemCard.getStyleClass().add("elevated-card");
             itemCard.setStyle("-fx-cursor: hand;");
             Tooltip.install(itemCard, new Tooltip(
-                    deptName + " — " + I18n.trEn("Tıklayarak bu departmanın aboneliklerini filtreleyin.", "Click to filter subscriptions by this department.")
+                    deptDisplay + " — " + I18n.trEn("Tıklayarak bu departmanın aboneliklerini filtreleyin.", "Click to filter subscriptions by this department.")
             ));
             itemCard.setOnMouseClicked(e -> {
                 if (onDepartmentDrillDown != null) {
@@ -583,7 +688,7 @@ public class CompanyLicenseAndDeptPanel extends HBox implements BudgetObserver {
             HBox topRow = new HBox(10);
             topRow.setAlignment(Pos.CENTER_LEFT);
 
-            Label lblDept = new Label(deptName + " ↗");
+            Label lblDept = new Label(deptDisplay + " ↗");
             lblDept.getStyleClass().add("section-title");
             lblDept.setWrapText(true);
 

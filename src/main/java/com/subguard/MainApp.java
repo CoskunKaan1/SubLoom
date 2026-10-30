@@ -33,23 +33,22 @@ public class MainApp {
         reminderNotifier = null;
     }
 
-    private static void startReminders(UserAccount account) {
+    private static void startReminders(UserAccount account, SqliteFinancialRepository sharedRepository) {
         stopReminders();
         try {
+            if (sharedRepository == null || !sharedRepository.isSqliteActive()) return;
             AppConfigManager config = AppConfigManager.getInstance();
-            // A dedicated repository keeps polling independent of subsequent workspace switches.
-            SqliteFinancialRepository repository = new SqliteFinancialRepository(config.getDatabaseFilePath());
-            if (!repository.isSqliteActive()) return;
-            repository.setCurrentWorkspaceId(account.getId());
+            final String wsId = account.getId();
             reminderNotifier = new SystemTrayReminderNotifier();
             reminders = new ReminderService(
-                    account.getId(),
-                    repository::findAll,
+                    wsId,
+                    () -> sharedRepository.findByWorkspace(wsId),
                     java.time.Clock.system(ReminderService.resolveZoneId(account.getTimeZone())),
-                    new FileReminderDeliveryStore(config.getAppDataDir(), account.getId()),
+                    new FileReminderDeliveryStore(config.getAppDataDir(), wsId),
                     reminderNotifier
             );
             reminders.start();
+            reminders.checkNow();
         } catch (RuntimeException e) {
             stopReminders();
             java.util.logging.Logger.getLogger(MainApp.class.getName()).log(
@@ -59,7 +58,7 @@ public class MainApp {
 
     public static void main(String[] args) {
         AppConfigManager config = AppConfigManager.getInstance();
-        MainFrame.applyTheme(config.isDarkThemePreferred());
+        MainFrame.applyTheme(config.getThemeMode());
 
         SqliteFinancialRepository financialRepository = new SqliteFinancialRepository();
         AccountRepository accountRepository = new AccountRepository();
@@ -92,7 +91,12 @@ public class MainApp {
         if (config.isRememberSession() && savedAccountId.isPresent()) {
             Optional<UserAccount> existing = accountRepository.findById(savedAccountId.get());
             if (existing.isPresent()) {
-                openWorkspaceWindow(existing.get(), financialRepository, accountRepository, rateProvider);
+                UserAccount rememberedAcc = existing.get();
+                if (!rememberedAcc.isTutorialCompleted()) {
+                    rememberedAcc.setTutorialCompleted(true);
+                    accountRepository.updateAccount(rememberedAcc);
+                }
+                openWorkspaceWindow(rememberedAcc, financialRepository, accountRepository, rateProvider);
                 return;
             }
         }
@@ -140,6 +144,6 @@ public class MainApp {
         mainFrame.setVisible(true);
         mainFrame.toFront();
         mainFrame.requestFocus();
-        startReminders(account);
+        startReminders(account, financialRepository);
     }
 }

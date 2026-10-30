@@ -16,7 +16,9 @@ import com.subguard.repository.InMemoryFinancialRepository;
 import com.subguard.service.AccountSecurityService;
 import com.subguard.service.BudgetAnalysisService;
 import com.subguard.service.CurrencyConversionService;
+import com.subguard.service.ServiceTemplateCatalog;
 import com.subguard.service.UpdateCheckerService;
+import com.subguard.ui.FxIcons;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -175,5 +177,109 @@ class EnterpriseRefactoringTest {
 
         assertEquals(0, UpdateCheckerService.compareVersions("2.1.0", "2.1.0"));
         assertTrue(UpdateCheckerService.compareVersions("2.2.0", "2.1.0") > 0);
+    }
+
+    @Test
+    @DisplayName("Tüm katalog servisleri, kurumsal SaaS markaları ve SubLoom için gerçek marka logosu (/logos/*.png) bulunmalı")
+    void testBrandLogosExistForAllCatalogPresets() {
+        assertNotNull(FxIcons.class.getResource("/logos/subloom.png"), "SubLoom uygulama logosu (/logos/subloom.png) mevcut olmalıdır");
+        assertEquals("subloom", FxIcons.resolveBrandLogoKey("SubLoom"));
+
+        for (var preset : ServiceTemplateCatalog.getAllPresets()) {
+            String key = FxIcons.resolveBrandLogoKey(preset.getServiceName());
+            assertNotNull(key, "Logo anahtarı çözümlenemedi: " + preset.getServiceName());
+            assertNotNull(FxIcons.class.getResource("/logos/" + key + ".png"),
+                    "Logo PNG dosyası eksik: /logos/" + key + ".png");
+        }
+        for (var preset : ServiceTemplateCatalog.getPresetsForAccountType(com.subguard.model.AccountType.COMPANY)) {
+            String key = FxIcons.resolveBrandLogoKey(preset.getServiceName());
+            assertNotNull(key, "Kurumsal logo anahtarı çözümlenemedi: " + preset.getServiceName());
+            assertNotNull(FxIcons.class.getResource("/logos/" + key + ".png"),
+                    "Kurumsal logo PNG dosyası eksik: /logos/" + key + ".png");
+        }
+
+        // Önceden başka markalara yanlış eşlenen veya eksik olan servislerin kendi özgün logolarına eşlendiğini doğrula
+        assertEquals("yemeksepeti", FxIcons.resolveBrandLogoKey("Yemeksepeti Club"));
+        assertEquals("trendyol", FxIcons.resolveBrandLogoKey("Trendyol Pass"));
+        assertEquals("tod", FxIcons.resolveBrandLogoKey("TOD"));
+        assertEquals("tod", FxIcons.resolveBrandLogoKey("beIN Connect"));
+        assertEquals("exxen", FxIcons.resolveBrandLogoKey("Exxen"));
+        assertEquals("midjourney", FxIcons.resolveBrandLogoKey("Midjourney"));
+        assertEquals("perplexity", FxIcons.resolveBrandLogoKey("Perplexity Pro"));
+        assertEquals("copilot", FxIcons.resolveBrandLogoKey("GitHub Copilot"));
+        assertEquals("github", FxIcons.resolveBrandLogoKey("GitHub Enterprise"));
+        assertEquals("google_one", FxIcons.resolveBrandLogoKey("Google One"));
+        assertEquals("azure", FxIcons.resolveBrandLogoKey("Microsoft Azure"));
+        assertEquals("onedrive", FxIcons.resolveBrandLogoKey("OneDrive"));
+        assertEquals("apple_music", FxIcons.resolveBrandLogoKey("Apple Music"));
+        assertEquals("apple_tv", FxIcons.resolveBrandLogoKey("Apple TV+"));
+
+        List<String> extendedServices = List.of(
+                "Yemeksepeti Club", "TOD", "Midjourney", "GitHub Copilot", "Google One",
+                "Microsoft Azure", "OneDrive", "Apple Music", "Apple TV+",
+                "GitLab", "Docker", "Postman", "Vercel", "Sentry", "Linear", "Jira",
+                "Miro", "Framer", "Sketch", "Cloudflare", "DigitalOcean",
+                "HubSpot", "Mailchimp", "Semrush", "Ahrefs", "Salesforce",
+                "Asana", "Trello", "Monday", "Pluralsight", "GAİN", "TV+", "S Sport Plus", "Steam", "EA Play"
+        );
+        for (String svc : extendedServices) {
+            String key = FxIcons.resolveBrandLogoKey(svc);
+            assertNotNull(key, "Servis logo anahtarı çözümlenemedi: " + svc);
+            assertNotNull(FxIcons.class.getResource("/logos/" + key + ".png"),
+                    "Servis logo PNG dosyası eksik: /logos/" + key + ".png (" + svc + ")");
+        }
+    }
+
+    @Test
+    @DisplayName("Çoklu abonelik seçimi ile toplu düzenleme (Bulk Edit), duraklatma ve silme çalışmalı")
+    void testBulkUpdateToggleAndRemoveRecords() {
+        MonthlySubscription sub1 = new MonthlySubscription(
+                "bulk-1", "Netflix", new BigDecimal("200.00"),
+                Currency.TRY, LocalDate.now(), Category.STREAMING, "ali@mail.com"
+        );
+        MonthlySubscription sub2 = new MonthlySubscription(
+                "bulk-2", "Spotify", new BigDecimal("100.00"),
+                Currency.TRY, LocalDate.now(), Category.STREAMING, "ali@mail.com"
+        );
+        analysisService.addRecord(sub1);
+        analysisService.addRecord(sub2);
+
+        List<String> ids = List.of("bulk-1", "bulk-2");
+        BudgetAnalysisService.BulkUpdateSpec spec = new BudgetAnalysisService.BulkUpdateSpec(
+                Category.SOFTWARE,
+                "Ar-Ge & Yapay Zeka",
+                "Sanal Kart",
+                "ortak@sirket.com",
+                null,
+                7,
+                new BigDecimal("10"),
+                null,
+                null,
+                "yeni@sirket.com",
+                null
+        );
+
+        int updated = analysisService.bulkUpdateRecords(ids, spec);
+        assertEquals(2, updated);
+
+        Subscription u1 = (Subscription) repository.findById("bulk-1").orElseThrow();
+        Subscription u2 = (Subscription) repository.findById("bulk-2").orElseThrow();
+        assertEquals(Category.SOFTWARE, u1.getCategory());
+        assertEquals("Ar-Ge & Yapay Zeka", u1.getDepartment());
+        assertEquals("Sanal Kart", u1.getPaymentMethod());
+        assertEquals("ortak@sirket.com", u1.getAssociatedEmail());
+        assertEquals(7, u1.getReminderDaysBefore());
+        assertEquals(0, new BigDecimal("220.00").compareTo(u1.getBaseAmount()));
+        assertEquals(0, new BigDecimal("110.00").compareTo(u2.getBaseAmount()));
+        assertTrue(u1.hasAssignedMember("yeni@sirket.com"));
+
+        int toggled = analysisService.bulkToggleActiveRecords(ids);
+        assertEquals(2, toggled);
+        assertFalse(((Subscription) repository.findById("bulk-1").orElseThrow()).isActive());
+
+        int removed = analysisService.bulkRemoveRecords(ids);
+        assertEquals(2, removed);
+        assertTrue(repository.findById("bulk-1").isEmpty());
+        assertTrue(repository.findById("bulk-2").isEmpty());
     }
 }

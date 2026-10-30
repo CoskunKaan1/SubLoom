@@ -24,14 +24,14 @@ public final class InvoiceTextParser {
                     + "|receipt|invoice|payment|subscription|membership|renew|ekstre|order|purchase|billing|charged)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
-    /** Sembol/kod tutardan önce: "$20.00", "USD 20,00", "₺719,99", "TL 59.99", "CHF 15.00" */
+    /** Sembol/kod tutardan önce: "$20.00", "USD 20,00", "₺719,99", "TL 59.99", "CHF 15.00", "$9.9" */
     private static final Pattern AMOUNT_PREFIX = Pattern.compile(
-            "(₺|TL|TRY|\\$|USD|€|EUR|£|GBP|CHF|C\\$|CAD|A\\$|AUD|¥|JPY|CNY|SAR|SEK|₽|RUB)\\s*(\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{2})|\\d+(?:[.,]\\d{2})?)",
+            "(₺|TL|TRY|\\$|USD|€|EUR|£|GBP|CHF|C\\$|CAD|A\\$|AUD|¥|JPY|CNY|SAR|SEK|₽|RUB)\\s*(\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{1,2})|\\d+(?:[.,]\\d{1,2})?)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
-    /** Sembol/kod tutardan sonra: "719,99 TL", "1.649,00 ₺", "120.00 EUR", "719,99/ay" */
+    /** Sembol/kod tutardan sonra: "719,99 TL", "1.649,00 ₺", "120.00 EUR", "19.5 TL", "719,99/ay" */
     private static final Pattern AMOUNT_SUFFIX = Pattern.compile(
-            "(\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{2})|\\d+(?:[.,]\\d{2})?)\\s*(₺|TL|TRY|\\$|USD|€|EUR|£|GBP|CHF|CAD|AUD|JPY|CNY|SAR|SEK|RUB)(?![a-zA-Z])",
+            "(\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{1,2})|\\d+(?:[.,]\\d{1,2})?)\\s*(₺|TL|TRY|\\$|USD|€|EUR|£|GBP|CHF|CAD|AUD|JPY|CNY|SAR|SEK|RUB)(?![a-zA-Z])",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** Toplam / ücret satırına öncelik vermek için kullanılan anahtar kelimeler */
@@ -143,6 +143,7 @@ public final class InvoiceTextParser {
         KNOWN_SERVICES.put("icloud", new Object[]{"Apple iCloud+", Category.CLOUD});
         KNOWN_SERVICES.put("apple.com/bill", new Object[]{"Apple iCloud+", Category.CLOUD});
         KNOWN_SERVICES.put("dropbox", new Object[]{"Dropbox", Category.CLOUD});
+        KNOWN_SERVICES.put("digitalocean", new Object[]{"DigitalOcean", Category.CLOUD});
 
         // Oyun
         KNOWN_SERVICES.put("xbox", new Object[]{"Xbox Game Pass", Category.GAMING});
@@ -406,16 +407,28 @@ public final class InvoiceTextParser {
         return null;
     }
 
-    /** "1.649,00" → 1649.00 ; "1,649.00" → 1649.00 ; "229,99" → 229.99 */
+    /** "1.649,00" → 1649.00 ; "1,649.00" → 1649.00 ; "229,99" → 229.99 ; "19.5" → 19.50 */
     public static BigDecimal normalizeAmount(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
         String s = raw.trim();
         int lastComma = s.lastIndexOf(',');
         int lastDot = s.lastIndexOf('.');
         int decimalSep = Math.max(lastComma, lastDot);
         String normalized;
-        if (decimalSep >= 0 && s.length() - decimalSep - 1 == 2) {
-            String intPart = s.substring(0, decimalSep).replace(".", "").replace(",", "");
-            normalized = intPart + "." + s.substring(decimalSep + 1);
+        if (decimalSep >= 0) {
+            int digitsAfter = s.length() - decimalSep - 1;
+            if (digitsAfter == 1 || digitsAfter == 2) {
+                String intPart = s.substring(0, decimalSep).replace(".", "").replace(",", "");
+                String fracPart = s.substring(decimalSep + 1);
+                if (digitsAfter == 1) {
+                    fracPart = fracPart + "0";
+                }
+                normalized = intPart + "." + fracPart;
+            } else {
+                normalized = s.replace(".", "").replace(",", "");
+            }
         } else {
             normalized = s.replace(".", "").replace(",", "");
         }

@@ -190,8 +190,23 @@ public class InvoiceScanDialog {
                 metaCol.getChildren().addAll(stateBadge, srcLbl);
                 HBox.setHgrow(metaCol, Priority.ALWAYS);
 
+                StackPane rowLogoHolder = new StackPane();
+                rowLogoHolder.setPrefSize(32, 32);
+                rowLogoHolder.setMinSize(32, 32);
+                rowLogoHolder.setMaxSize(32, 32);
+                Runnable syncRowLogo = () -> {
+                    Category cat = r.categoryCombo.getValue() != null ? r.categoryCombo.getValue() : Category.STREAMING;
+                    rowLogoHolder.getChildren().setAll(
+                            FxIcons.createServiceBrandAvatar(r.serviceField.getText(), 32, ThemePalette.fxCategoryColor(cat))
+                    );
+                };
+                syncRowLogo.run();
+                r.serviceField.textProperty().addListener((obs, o, n) -> syncRowLogo.run());
+                r.categoryCombo.valueProperty().addListener((obs, o, n) -> syncRowLogo.run());
+
                 rowCard.getChildren().addAll(
                         r.selectedCheck,
+                        rowLogoHolder,
                         r.serviceField,
                         r.amountField,
                         r.currencyCombo,
@@ -205,7 +220,70 @@ public class InvoiceScanDialog {
 
         renderRows.run();
 
-        // Tarama Çalıştırıcı
+        // Ortak Asenkron Tarama Çalıştırıcı (Butonlar ve Sürükle-Bırak için)
+        java.util.function.Consumer<InvoiceScanner> runScannerAsync = scanner -> {
+            if (scanner == null) return;
+            for (Button b : scanButtons) b.setDisable(true);
+            lblStatus.setText(I18n.trEn("Taranıyor: ", "Scanning: ") + scanner.getProviderName() + "...");
+
+            com.subguard.util.AppExecutors.io().submit(() -> {
+                try {
+                    List<DetectedSubscription> found = scanner.scanInvoices();
+                    Platform.runLater(() -> {
+                        currentRows.clear();
+                        for (DetectedSubscription d : found) {
+                            Subscription matchedSub = null;
+                            if (existingRecords != null) {
+                                for (FinancialRecord r : existingRecords) {
+                                    if (r instanceof Subscription s
+                                            && (s.getTitle().toLowerCase().contains(d.serviceName().toLowerCase())
+                                            || d.serviceName().toLowerCase().contains(s.getTitle().toLowerCase()))) {
+                                        matchedSub = s;
+                                        break;
+                                    }
+                                }
+                            }
+                            boolean exists = matchedSub != null;
+                            boolean priceChanged = matchedSub != null
+                                    && matchedSub.getCurrency() == d.currency()
+                                    && matchedSub.getBaseAmount().compareTo(d.amount()) != 0;
+                            BigDecimal prevAmt = matchedSub != null ? matchedSub.getBaseAmount() : null;
+                            currentRows.add(new EditableRow(d, exists, priceChanged, prevAmt));
+                        }
+                        renderRows.run();
+                        long newCount = currentRows.stream().filter(r -> !r.alreadyExists).count();
+                        lblStatus.setText(String.format(
+                                I18n.trEn("%s tamamlandı: %d abonelik bulundu (%d yeni).",
+                                        "%s completed: %d subscriptions detected (%d new)."),
+                                scanner.getProviderName(), currentRows.size(), newCount
+                        ));
+                        for (Button b : scanButtons) b.setDisable(false);
+                    });
+                } catch (Exception ex) {
+                    Platform.runLater(() -> {
+                        String cleanMsg = formatScanErrorMessage(ex.getMessage());
+                        lblStatus.setText(I18n.trEn("Tarama hatası: ", "Scan error: ") + cleanMsg);
+                        if (currentRows.isEmpty()) {
+                            rowsContainer.getChildren().clear();
+                            VBox errBox = new VBox(8);
+                            errBox.getStyleClass().add("sg-card-elevated");
+                            errBox.setAlignment(Pos.CENTER);
+                            errBox.setPadding(new Insets(36, 24, 36, 24));
+                            Label errTitle = new Label(I18n.trEn("Tarama Sırasında Uyarı Oluştu", "Scan Warning"));
+                            errTitle.getStyleClass().add("sg-title-md");
+                            errTitle.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + ";");
+                            Label errSub = new Label(cleanMsg);
+                            errSub.getStyleClass().add("sg-subtitle");
+                            errSub.setWrapText(true);
+                            errBox.getChildren().addAll(errTitle, errSub);
+                            rowsContainer.getChildren().add(errBox);
+                        }
+                        for (Button b : scanButtons) b.setDisable(false);
+                    });
+                }
+            });
+        };
+
         java.util.function.BiConsumer<String, Supplier<InvoiceScanner>> addSourceBtn = (label, supplier) -> {
             Button btn = new Button(label, FxIcons.scan(13, ThemePalette.fxInfo()));
             btn.getStyleClass().add("btn-tinted-info");
@@ -215,74 +293,30 @@ public class InvoiceScanDialog {
 
             btn.setOnAction(e -> {
                 InvoiceScanner scanner = supplier.get();
-                if (scanner == null) return;
-
-                for (Button b : scanButtons) b.setDisable(true);
-                lblStatus.setText(I18n.trEn("Taranıyor: ", "Scanning: ") + scanner.getProviderName() + "...");
-
-                Thread worker = new Thread(() -> {
-                    try {
-                        List<DetectedSubscription> found = scanner.scanInvoices();
-                        Platform.runLater(() -> {
-                            currentRows.clear();
-                            for (DetectedSubscription d : found) {
-                                Subscription matchedSub = null;
-                                if (existingRecords != null) {
-                                    for (FinancialRecord r : existingRecords) {
-                                        if (r instanceof Subscription s
-                                                && (s.getTitle().toLowerCase().contains(d.serviceName().toLowerCase())
-                                                || d.serviceName().toLowerCase().contains(s.getTitle().toLowerCase()))) {
-                                            matchedSub = s;
-                                            break;
-                                        }
-                                    }
-                                }
-                                boolean exists = matchedSub != null;
-                                boolean priceChanged = matchedSub != null
-                                        && matchedSub.getCurrency() == d.currency()
-                                        && matchedSub.getBaseAmount().compareTo(d.amount()) != 0;
-                                BigDecimal prevAmt = matchedSub != null ? matchedSub.getBaseAmount() : null;
-                                currentRows.add(new EditableRow(d, exists, priceChanged, prevAmt));
-                            }
-                            renderRows.run();
-                            long newCount = currentRows.stream().filter(r -> !r.alreadyExists).count();
-                            lblStatus.setText(String.format(
-                                    I18n.trEn("%s tamamlandı: %d abonelik bulundu (%d yeni).",
-                                            "%s completed: %d subscriptions detected (%d new)."),
-                                    scanner.getProviderName(), currentRows.size(), newCount
-                            ));
-                            for (Button b : scanButtons) b.setDisable(false);
-                        });
-                    } catch (Exception ex) {
-                        Platform.runLater(() -> {
-                            String cleanMsg = formatScanErrorMessage(ex.getMessage());
-                            lblStatus.setText(I18n.trEn("Tarama hatası: ", "Scan error: ") + cleanMsg);
-                            if (currentRows.isEmpty()) {
-                                rowsContainer.getChildren().clear();
-                                VBox errBox = new VBox(8);
-                                errBox.getStyleClass().add("sg-card-elevated");
-                                errBox.setAlignment(Pos.CENTER);
-                                errBox.setPadding(new Insets(36, 24, 36, 24));
-                                Label errTitle = new Label(I18n.trEn("Tarama Sırasında Uyarı Oluştu", "Scan Warning"));
-                                errTitle.getStyleClass().add("sg-title-md");
-                                errTitle.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + ";");
-                                Label errSub = new Label(cleanMsg);
-                                errSub.getStyleClass().add("sg-subtitle");
-                                errSub.setWrapText(true);
-                                errBox.getChildren().addAll(errTitle, errSub);
-                                rowsContainer.getChildren().add(errBox);
-                            }
-                            for (Button b : scanButtons) b.setDisable(false);
-                        });
-                    }
-                }, "subloom-invoice-scanner");
-                worker.setDaemon(true);
-                worker.start();
+                if (scanner != null) {
+                    runScannerAsync.accept(scanner);
+                }
             });
             sourcesRow.getChildren().add(btn);
         };
 
-        addSourceBtn.accept("Gmail (OAuth)", () -> new GoogleOAuthGmailScanner(appData, 60));
+        Runnable[] refreshBannerRef = {() -> {}};
+
+        addSourceBtn.accept("Gmail (OAuth)", () -> {
+            GoogleOAuthGmailScanner gmailScanner = new GoogleOAuthGmailScanner(appData, 60);
+            if (!gmailScanner.isClientSecretPresent()) {
+                boolean installed = showGoogleOAuthHelperDialog(stage, appData, lblStatus);
+                refreshBannerRef[0].run();
+                if (!installed || !gmailScanner.isClientSecretPresent()) {
+                    lblStatus.setText(I18n.trEn(
+                            "Gmail taraması için önce Google OAuth client_secret.json yüklenmelidir.",
+                            "Please install Google OAuth client_secret.json first to scan Gmail."
+                    ));
+                    return null;
+                }
+            }
+            return gmailScanner;
+        });
         addSourceBtn.accept("Demo EML", () -> {
             try {
                 return new LocalEmlFileScanner(
@@ -332,6 +366,136 @@ public class InvoiceScanDialog {
             return f != null ? new PdfInvoiceScanner(f.toPath()) : null;
         });
 
+        // Google Mail OAuth JSON Durum Şeridi & Yardımcı Sihirbaz Kartı
+        HBox oauthHelperBanner = new HBox(10);
+        oauthHelperBanner.getStyleClass().add("sg-card-elevated");
+        oauthHelperBanner.setPadding(new Insets(10, 14, 10, 14));
+        oauthHelperBanner.setAlignment(Pos.CENTER_LEFT);
+
+        Label lblOAuthBadge = new Label();
+        lblOAuthBadge.setMinWidth(Region.USE_PREF_SIZE);
+
+        Label lblOAuthHint = new Label();
+        lblOAuthHint.getStyleClass().add("sg-subtitle");
+        lblOAuthHint.setWrapText(true);
+        HBox.setHgrow(lblOAuthHint, Priority.ALWAYS);
+
+        Runnable refreshOAuthStatusBanner = () -> {
+            boolean present = java.nio.file.Files.exists(appData.resolve("client_secret.json"));
+            lblOAuthBadge.getStyleClass().removeAll("pill-badge-success", "pill-badge-warning");
+            if (present) {
+                lblOAuthBadge.setText(I18n.trEn("✓ Google Mail JSON Hazır", "✓ Google Mail JSON Ready"));
+                lblOAuthBadge.getStyleClass().add("pill-badge-success");
+                lblOAuthHint.setText(I18n.trEn(
+                        "client_secret.json kurulu. 'Gmail (OAuth)' butonuyla tarayıcıdan doğrulanmış e-posta faturası taraması başlatabilirsiniz.",
+                        "client_secret.json is installed. Click 'Gmail (OAuth)' to scan verified invoice emails via browser."
+                ));
+            } else {
+                lblOAuthBadge.setText(I18n.trEn("⚠ Google Mail JSON Eksik", "⚠ Google Mail JSON Missing"));
+                lblOAuthBadge.getStyleClass().add("pill-badge-warning");
+                lblOAuthHint.setText(I18n.trEn(
+                        "Gmail doğrulaması ile fatura taramak için Google Cloud 'client_secret.json' dosyasını nasıl alacağınızı öğrenin veya yükleyin.",
+                        "Learn how to obtain or upload Google Cloud 'client_secret.json' to scan invoices with Gmail verification."
+                ));
+            }
+        };
+        refreshBannerRef[0] = refreshOAuthStatusBanner;
+        refreshOAuthStatusBanner.run();
+
+        Button btnOAuthHelper = new Button(
+                I18n.trEn("❓ Google Mail JSON Alma & Yükleme Yardımcısı", "❓ Google Mail JSON Setup & Upload Helper")
+        );
+        btnOAuthHelper.getStyleClass().add("btn-tinted-primary");
+        btnOAuthHelper.setMinWidth(Region.USE_PREF_SIZE);
+        FxAnimations.attachButtonMicroInteraction(btnOAuthHelper);
+        btnOAuthHelper.setOnAction(e -> {
+            showGoogleOAuthHelperDialog(stage, appData, lblStatus);
+            refreshBannerRef[0] = refreshOAuthStatusBanner;
+        refreshOAuthStatusBanner.run();
+        });
+
+        Button btnInstallOAuth = new Button(I18n.trEn("📂 JSON Dosyası Seç...", "📂 Select JSON File..."));
+        btnInstallOAuth.getStyleClass().add("btn-secondary");
+        btnInstallOAuth.setMinWidth(Region.USE_PREF_SIZE);
+        btnInstallOAuth.setOnAction(e -> {
+            FileChooser fc = new FileChooser();
+            fc.setTitle(I18n.trEn("Google OAuth client_secret.json Seçin", "Select Google OAuth client_secret.json"));
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON (*.json)", "*.json"));
+            File f = fc.showOpenDialog(stage);
+            if (f != null) {
+                try {
+                    GoogleOAuthGmailScanner.installClientSecretFile(appData, f.toPath());
+                    refreshBannerRef[0] = refreshOAuthStatusBanner;
+        refreshOAuthStatusBanner.run();
+                    lblStatus.setText(I18n.trEn("Google OAuth (client_secret.json) başarıyla kaydedildi.", "Google OAuth (client_secret.json) saved successfully."));
+                } catch (Exception ex) {
+                    lblStatus.setText(ex.getMessage());
+                }
+            }
+        });
+
+        Button btnInstantGmailSim = new Button(I18n.trEn("⚡ Kurulumsuz E-Posta Tarama (Hızlı)", "⚡ Zero-Setup Email Scan"));
+        btnInstantGmailSim.getStyleClass().add("btn-secondary");
+        btnInstantGmailSim.setMinWidth(Region.USE_PREF_SIZE);
+        btnInstantGmailSim.setOnAction(e -> {
+            try {
+                runScannerAsync.accept(new LocalEmlFileScanner(
+                        LocalEmlFileScanner.extractBundledDemoInvoices(appData.resolve("demo_faturalar"))
+                ));
+            } catch (Exception ex) {
+                lblStatus.setText(ex.getMessage());
+            }
+        });
+
+        oauthHelperBanner.getChildren().addAll(lblOAuthBadge, lblOAuthHint, btnInstantGmailSim, btnOAuthHelper, btnInstallOAuth);
+
+        // Sürükle-Bırak (Drag & Drop) ile JSON, PDF, CSV ve EML fatura/ekstre tarama desteği
+        scrollPane.setOnDragOver(ev -> {
+            if (ev.getDragboard().hasFiles()) {
+                ev.acceptTransferModes(javafx.scene.input.TransferMode.COPY);
+            }
+            ev.consume();
+        });
+        scrollPane.setOnDragDropped(ev -> {
+            var db = ev.getDragboard();
+            boolean success = false;
+            if (db.hasFiles() && !db.getFiles().isEmpty()) {
+                File dropped = db.getFiles().get(0);
+                String lower = dropped.getName().toLowerCase();
+                if (lower.endsWith(".json")) {
+                    try {
+                        GoogleOAuthGmailScanner.installClientSecretFile(appData, dropped.toPath());
+                        refreshBannerRef[0] = refreshOAuthStatusBanner;
+        refreshOAuthStatusBanner.run();
+                        lblStatus.setText(I18n.trEn(
+                                "✓ client_secret.json sürükle-bırak ile yüklendi! Artık 'Gmail (OAuth)' ile tarayabilirsiniz.",
+                                "✓ client_secret.json installed via Drag & Drop! You can now scan with 'Gmail (OAuth)'."
+                        ));
+                        success = true;
+                    } catch (Exception ex) {
+                        lblStatus.setText(ex.getMessage());
+                    }
+                    ev.setDropCompleted(success);
+                    ev.consume();
+                    return;
+                }
+                InvoiceScanner droppedScanner = null;
+                if (lower.endsWith(".pdf")) {
+                    droppedScanner = new PdfInvoiceScanner(dropped.toPath());
+                } else if (lower.endsWith(".csv")) {
+                    droppedScanner = new CsvBankStatementScanner(dropped.toPath());
+                } else if (lower.endsWith(".eml") || dropped.isDirectory()) {
+                    droppedScanner = new LocalEmlFileScanner(dropped.isDirectory() ? dropped.toPath() : dropped.toPath().getParent());
+                }
+                if (droppedScanner != null) {
+                    success = true;
+                    runScannerAsync.accept(droppedScanner);
+                }
+            }
+            ev.setDropCompleted(success);
+            ev.consume();
+        });
+
         Button btnSignOut = new Button(I18n.trEn("Google Çıkış", "Google Sign Out"));
         btnSignOut.getStyleClass().add("btn-secondary");
         btnSignOut.setMinWidth(Region.USE_PREF_SIZE);
@@ -345,7 +509,7 @@ public class InvoiceScanDialog {
         });
         sourcesRow.getChildren().add(btnSignOut);
 
-        topCard.getChildren().addAll(lblSourceTitle, sourcesRow);
+        topCard.getChildren().addAll(lblSourceTitle, sourcesRow, oauthHelperBanner);
 
         // Alt Bar
         HBox bottomBar = new HBox(10);
@@ -399,6 +563,231 @@ public class InvoiceScanDialog {
         stage.showAndWait();
 
         return acceptedList;
+    }
+
+    private static boolean showGoogleOAuthHelperDialog(Stage owner, Path appData, Label parentStatusLabel) {
+        boolean[] installedResult = {java.nio.file.Files.exists(appData.resolve("client_secret.json"))};
+
+        Stage helperStage = new Stage();
+        if (owner != null) {
+            helperStage.initOwner(owner);
+        }
+        helperStage.initModality(Modality.WINDOW_MODAL);
+        helperStage.setTitle("SubLoom — " + I18n.trEn(
+                "Google Mail OAuth (client_secret.json) Alma & Yükleme Rehberi",
+                "Google Mail OAuth (client_secret.json) Setup & Upload Helper"
+        ));
+        helperStage.setMinWidth(680);
+        helperStage.setMinHeight(540);
+
+        VBox headerCard = new VBox(6);
+        headerCard.getStyleClass().add("sg-card-elevated");
+        headerCard.setPadding(new Insets(14, 18, 14, 18));
+
+        Label lblTitle = new Label(I18n.trEn(
+                "Google Mail (Gmail API) ile Fatura Doğrulama Kurulumu",
+                "Google Mail (Gmail API) Invoice Verification Setup"
+        ));
+        lblTitle.getStyleClass().add("sg-title-lg");
+
+        Label lblSub = new Label(I18n.trEn(
+                "SubLoom e-posta şifrenizi asla istemez. Google'ın resmi OAuth 2.0 (salt-okunur) doğrulamasını kullanmak için aşağıdaki 4 adımla kendi 'client_secret.json' dosyanızı oluşturup buraya yükleyebilirsiniz.",
+                "SubLoom never asks for your email password. Follow the 4 steps below to create your official Google OAuth 2.0 (read-only) 'client_secret.json' file and load it here."
+        ));
+        lblSub.getStyleClass().add("sg-subtitle");
+        lblSub.setWrapText(true);
+
+        Path targetPath = appData.resolve("client_secret.json");
+        Label lblTargetInfo = new Label(I18n.trEn("Hedef Konum: ", "Target Path: ") + targetPath.toAbsolutePath());
+        lblTargetInfo.getStyleClass().add("sg-muted");
+        lblTargetInfo.setWrapText(true);
+
+        headerCard.getChildren().addAll(lblTitle, lblSub, lblTargetInfo);
+
+        VBox stepsBox = new VBox(10);
+        stepsBox.setPadding(new Insets(4));
+
+        stepsBox.getChildren().addAll(
+                createHelperStepCard(
+                        "1",
+                        I18n.trEn("Google Cloud Projesi Açın & Gmail API'yi Etkinleştirin", "Create a Google Cloud Project & Enable Gmail API"),
+                        I18n.trEn(
+                                "Google Cloud Console'a gidin, yeni bir proje oluşturun (veya mevcut projeyi seçin) ve 'Gmail API' sayfasından 'ENABLE' (Etkinleştir) butonuna tıklayın.",
+                                "Open Google Cloud Console, create or select a project, and click 'ENABLE' on the Gmail API library page."
+                        ),
+                        I18n.trEn("🌐 Gmail API Sayfasını Aç", "🌐 Open Gmail API Page"),
+                        "https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+                ),
+                createHelperStepCard(
+                        "2",
+                        I18n.trEn("OAuth Onay Ekranı (Consent Screen) & Test Kullanıcısı Ekleyin", "Configure OAuth Consent Screen & Add Test User"),
+                        I18n.trEn(
+                                "OAuth Consent Screen sayfasında 'External' seçip uygulama adına 'SubLoom' yazın. 'Test users' (Test kullanıcıları) bölümüne kendi Gmail adresinizi ekleyin.",
+                                "In OAuth Consent Screen, choose 'External', name the app 'SubLoom', and add your own Gmail address under 'Test users'."
+                        ),
+                        I18n.trEn("🌐 OAuth Consent Screen Aç", "🌐 Open OAuth Consent Screen"),
+                        "https://console.cloud.google.com/apis/credentials/consent"
+                ),
+                createHelperStepCard(
+                        "3",
+                        I18n.trEn("Masaüstü (Desktop App) OAuth İstemcisi Oluşturup JSON İndirin", "Create Desktop App OAuth Client & Download JSON"),
+                        I18n.trEn(
+                                "Credentials sayfasında '+ CREATE CREDENTIALS' → 'OAuth client ID' seçin. Application type olarak 'Desktop app' seçip oluşturun ve 'DOWNLOAD JSON' ile dosyayı indirin.",
+                                "In Credentials, click '+ CREATE CREDENTIALS' → 'OAuth client ID'. Choose 'Desktop app' as Application type, create it, and click 'DOWNLOAD JSON'."
+                        ),
+                        I18n.trEn("🌐 Credentials Sayfasını Aç", "🌐 Open Credentials Page"),
+                        "https://console.cloud.google.com/apis/credentials"
+                )
+        );
+
+        // Adım 4: Dosya Seçme veya JSON İçeriğini Doğrudan Yapıştırma Kartı
+        VBox uploadCard = new VBox(10);
+        uploadCard.getStyleClass().add("sg-card-elevated");
+        uploadCard.setPadding(new Insets(14, 16, 14, 16));
+
+        Label lblStep4Title = new Label(I18n.trEn(
+                "4. İndirdiğiniz JSON Dosyasını Seçin veya İçeriğini Aşağıya Yapıştırın",
+                "4. Select the Downloaded JSON File or Paste Its Content Below"
+        ));
+        lblStep4Title.getStyleClass().add("sg-title-md");
+
+        Label lblHelperFeedback = new Label();
+        lblHelperFeedback.setWrapText(true);
+        lblHelperFeedback.setVisible(false);
+        lblHelperFeedback.setManaged(false);
+
+        TextArea txtPasteJson = new TextArea();
+        txtPasteJson.setPromptText("{\"installed\":{\"client_id\":\"...apps.googleusercontent.com\",\"client_secret\":\"...\"}}");
+        txtPasteJson.setPrefRowCount(4);
+        txtPasteJson.setWrapText(true);
+
+        HBox uploadActions = new HBox(10);
+        uploadActions.setAlignment(Pos.CENTER_LEFT);
+
+        Button btnPickFile = new Button(I18n.trEn(
+                "📂 Bilgisayardan client_secret.json Seç ve Yükle",
+                "📂 Choose client_secret.json from Computer"
+        ));
+        btnPickFile.getStyleClass().add("btn-primary");
+        FxAnimations.attachButtonMicroInteraction(btnPickFile);
+        btnPickFile.setOnAction(e -> {
+            FileChooser fc = new FileChooser();
+            fc.setTitle(I18n.trEn("Google OAuth client_secret.json Seçin", "Select Google OAuth client_secret.json"));
+            fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON (*.json)", "*.json"));
+            File selected = fc.showOpenDialog(helperStage);
+            if (selected != null) {
+                try {
+                    GoogleOAuthGmailScanner.installClientSecretFile(appData, selected.toPath());
+                    installedResult[0] = true;
+                    String okMsg = I18n.trEn(
+                            "✓ client_secret.json başarıyla doğrulandı ve kaydedildi!",
+                            "✓ client_secret.json verified and installed successfully!"
+                    );
+                    lblHelperFeedback.setText(okMsg);
+                    lblHelperFeedback.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.success()) + "; -fx-font-weight: bold;");
+                    lblHelperFeedback.setVisible(true);
+                    lblHelperFeedback.setManaged(true);
+                    if (parentStatusLabel != null) parentStatusLabel.setText(okMsg);
+                } catch (Exception ex) {
+                    lblHelperFeedback.setText(ex.getMessage());
+                    lblHelperFeedback.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + "; -fx-font-weight: bold;");
+                    lblHelperFeedback.setVisible(true);
+                    lblHelperFeedback.setManaged(true);
+                }
+            }
+        });
+
+        Button btnSavePasted = new Button(I18n.trEn(
+                "💾 Yapıştırılan JSON'u Doğrula ve Kaydet",
+                "💾 Validate & Save Pasted JSON"
+        ));
+        btnSavePasted.getStyleClass().add("btn-secondary");
+        FxAnimations.attachButtonMicroInteraction(btnSavePasted);
+        btnSavePasted.setOnAction(e -> {
+            try {
+                GoogleOAuthGmailScanner.installClientSecretJsonContent(appData, txtPasteJson.getText());
+                installedResult[0] = true;
+                String okMsg = I18n.trEn(
+                        "✓ Yapıştırılan JSON içeriği başarıyla doğrulandı ve client_secret.json olarak kaydedildi!",
+                        "✓ Pasted JSON validated and saved as client_secret.json!"
+                );
+                lblHelperFeedback.setText(okMsg);
+                lblHelperFeedback.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.success()) + "; -fx-font-weight: bold;");
+                lblHelperFeedback.setVisible(true);
+                lblHelperFeedback.setManaged(true);
+                if (parentStatusLabel != null) parentStatusLabel.setText(okMsg);
+            } catch (Exception ex) {
+                lblHelperFeedback.setText(ex.getMessage());
+                lblHelperFeedback.setStyle("-fx-text-fill: " + ThemePalette.toHex(ThemePalette.danger()) + "; -fx-font-weight: bold;");
+                lblHelperFeedback.setVisible(true);
+                lblHelperFeedback.setManaged(true);
+            }
+        });
+
+        uploadActions.getChildren().addAll(btnPickFile, btnSavePasted);
+        uploadCard.getChildren().addAll(lblStep4Title, uploadActions, txtPasteJson, lblHelperFeedback);
+        stepsBox.getChildren().add(uploadCard);
+
+        ScrollPane scroll = new ScrollPane(stepsBox);
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+
+        HBox footer = new HBox(10);
+        footer.setAlignment(Pos.CENTER_RIGHT);
+        Button btnDone = new Button(I18n.trEn("Tamam / Kapat", "Done / Close"));
+        btnDone.getStyleClass().add("btn-primary");
+        btnDone.setOnAction(e -> helperStage.close());
+        footer.getChildren().add(btnDone);
+
+        VBox root = new VBox(12, headerCard, scroll, footer);
+        root.getStyleClass().add("root-pane");
+        root.setPadding(new Insets(16, 20, 16, 20));
+
+        Scene scene = new Scene(root, 720, 580);
+        ThemePalette.applyFxTheme(scene);
+        helperStage.setScene(scene);
+        helperStage.showAndWait();
+
+        return installedResult[0];
+    }
+
+    private static HBox createHelperStepCard(String stepNo, String title, String description, String linkLabel, String url) {
+        HBox card = new HBox(12);
+        card.getStyleClass().add("sg-card-elevated");
+        card.setPadding(new Insets(12, 16, 12, 16));
+        card.setAlignment(Pos.CENTER_LEFT);
+
+        Label badge = new Label(stepNo);
+        badge.getStyleClass().add("pill-badge-primary");
+        badge.setMinWidth(Region.USE_PREF_SIZE);
+
+        VBox textCol = new VBox(4);
+        Label lblT = new Label(title);
+        lblT.getStyleClass().add("sg-title-md");
+        lblT.setWrapText(true);
+        Label lblD = new Label(description);
+        lblD.getStyleClass().add("sg-subtitle");
+        lblD.setWrapText(true);
+        textCol.getChildren().addAll(lblT, lblD);
+        HBox.setHgrow(textCol, Priority.ALWAYS);
+
+        Button btnOpenUrl = new Button(linkLabel);
+        btnOpenUrl.getStyleClass().add("btn-secondary");
+        btnOpenUrl.setMinWidth(Region.USE_PREF_SIZE);
+        btnOpenUrl.setOnAction(e -> openExternalUrl(url));
+
+        card.getChildren().addAll(badge, textCol, btnOpenUrl);
+        return card;
+    }
+
+    private static void openExternalUrl(String url) {
+        try {
+            if (java.awt.Desktop.isDesktopSupported()) {
+                java.awt.Desktop.getDesktop().browse(new java.net.URI(url));
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private static String formatScanErrorMessage(String raw) {

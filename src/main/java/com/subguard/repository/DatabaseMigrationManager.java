@@ -1,7 +1,7 @@
 package com.subguard.repository;
 
 import com.subguard.exception.DataPersistenceException;
-import java.util.logging.Logger;
+import org.sqlite.SQLiteConfig;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -11,15 +11,21 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.Objects;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
 
 /**
- * SQLite veritabanı şema versiyonlamasını ve kademeli migrasyonlarını (V1..V6)
- * yöneten kurumsal migrasyon yöneticisi.
+ * SQLite veritabanı şema versiyonlamasını, eşzamanlı WAL bağlantı havuzu ayarlarını
+ * ve kademeli migrasyonlarını (V1..V8+) yöneten kurumsal migrasyon yöneticisi.
  */
 public final class DatabaseMigrationManager {
 
     private static final Logger LOGGER = Logger.getLogger(DatabaseMigrationManager.class.getName());
-    public static final int LATEST_VERSION = 7;
+    public static final int LATEST_VERSION = 8;
+    private static final Set<String> WAL_INITIALIZED_URLS = ConcurrentHashMap.newKeySet();
+    private static final Properties SQLITE_CONN_PROPS = buildSqliteConnectionProperties();
 
     private final String jdbcUrl;
 
@@ -27,20 +33,46 @@ public final class DatabaseMigrationManager {
         this.jdbcUrl = Objects.requireNonNull(jdbcUrl, "jdbcUrl boş olamaz");
     }
 
+    private static Properties buildSqliteConnectionProperties() {
+        try {
+            SQLiteConfig config = new SQLiteConfig();
+            config.enforceForeignKeys(true);
+            config.setBusyTimeout(5000);
+            config.setJournalMode(SQLiteConfig.JournalMode.WAL);
+            config.setSynchronous(SQLiteConfig.SynchronousMode.NORMAL);
+            config.setTempStore(SQLiteConfig.TempStore.MEMORY);
+            config.setCacheSize(-8000);
+            return config.toProperties();
+        } catch (Throwable ignored) {
+            return new Properties();
+        }
+    }
+
+    /**
+     * WAL modu, 5000ms busy_timeout ve Foreign Keys aktif edilmiş eşzamanlılığa dayanıklı SQLite bağlantısı açar.
+     */
     public static Connection openConnection(String jdbcUrl) throws SQLException {
-        Connection conn = DriverManager.getConnection(jdbcUrl);
+        Connection conn = SQLITE_CONN_PROPS.isEmpty()
+                ? DriverManager.getConnection(jdbcUrl)
+                : DriverManager.getConnection(jdbcUrl, SQLITE_CONN_PROPS);
         try (Statement stmt = conn.createStatement()) {
             stmt.execute("PRAGMA foreign_keys = ON;");
             stmt.execute("PRAGMA busy_timeout = 5000;");
+            if (WAL_INITIALIZED_URLS.add(jdbcUrl)) {
+                stmt.execute("PRAGMA journal_mode = WAL;");
+                stmt.execute("PRAGMA synchronous = NORMAL;");
+            }
         }
         return conn;
     }
 
     public void migrate() {
-        try (Connection conn = openConnection(jdbcUrl)) {
-            migrate(conn);
-        } catch (SQLException ex) {
-            throw new DataPersistenceException("Veritabanı şema migrasyonu başarısız oldu: " + ex.getMessage(), ex);
+        synchronized (DatabaseMigrationManager.class) {
+            try (Connection conn = openConnection(jdbcUrl)) {
+                migrate(conn);
+            } catch (SQLException ex) {
+                throw new DataPersistenceException("Veritabanı şema migrasyonu başarısız oldu: " + ex.getMessage(), ex);
+            }
         }
     }
 
@@ -76,8 +108,13 @@ public final class DatabaseMigrationManager {
             applyV7DeduplicatePaymentsAndSmartDepartments(conn);
             recordVersion(conn, 7, "Deduplicate payment_history and assign smart corporate departments");
         }
-        // Her açılışta mükerrer tahsilat kayıtlarını temizle (idempotent koruma)
+        if (currentVersion < 8) {
+            applyV8TaxAndSeatMultiplierColumns(conn);
+            recordVersion(conn, 8, "Corporate tax realism (KDV, KDV-2, Stopaj, VKN), seat multiplier, and contract notice period");
+        }
+        // Her açılışta idempotent sütun ve mükerrer kayıt temizliklerini çalıştır
         applyV7DeduplicatePaymentsAndSmartDepartments(conn);
+        applyV8TaxAndSeatMultiplierColumns(conn);
     }
 
     private static void ensureSchemaVersionTable(Connection conn) throws SQLException {
@@ -126,9 +163,9 @@ public final class DatabaseMigrationManager {
                         workspace_name TEXT NOT NULL,
                         password_hash TEXT NOT NULL,
                         password_salt TEXT NOT NULL,
-                        preferred_currency TEXT NOT NULL DEFAULT 'TRY',
-                        timezone TEXT NOT NULL DEFAULT 'Europe/Istanbul',
-                        active INTEGER NOT NULL DEFAULT 1,
+                        default_currency TEXT NOT NULL DEFAULT 'TRY',
+                        time_zone TEXT NOT NULL DEFAULT 'Europe/Istanbul',
+                        tutorial_completed INTEGER NOT NULL DEFAULT 0,
                         created_at TEXT NOT NULL
                     );
                     """);
@@ -136,10 +173,12 @@ public final class DatabaseMigrationManager {
                     CREATE TABLE IF NOT EXISTS agreement_acceptances (
                         id TEXT PRIMARY KEY,
                         account_id TEXT NOT NULL,
-                        contract_id TEXT NOT NULL,
+                        contract_code TEXT NOT NULL,
+                        contract_title TEXT NOT NULL,
                         contract_version TEXT NOT NULL,
                         accepted_at TEXT NOT NULL,
-                        ip_or_device TEXT
+                        mandatory INTEGER NOT NULL DEFAULT 1,
+                        accepted INTEGER NOT NULL DEFAULT 1
                     );
                     """);
             stmt.execute("""
@@ -164,7 +203,13 @@ public final class DatabaseMigrationManager {
                         license_total_seats INTEGER NOT NULL DEFAULT 1,
                         license_used_seats INTEGER NOT NULL DEFAULT 1,
                         payment_method TEXT DEFAULT 'Kredi Kartı',
-                        assigned_members TEXT DEFAULT ''
+                        assigned_members TEXT DEFAULT '',
+                        vat_rate TEXT NOT NULL DEFAULT '0',
+                        reverse_charge_vat INTEGER NOT NULL DEFAULT 0,
+                        withholding_rate TEXT NOT NULL DEFAULT '0',
+                        price_per_seat INTEGER NOT NULL DEFAULT 0,
+                        vendor_tax_id TEXT NOT NULL DEFAULT '',
+                        contract_notice_days INTEGER NOT NULL DEFAULT 0
                     );
                     """);
         }
@@ -266,7 +311,13 @@ public final class DatabaseMigrationManager {
 
     private static void applyV7DeduplicatePaymentsAndSmartDepartments(Connection conn) throws SQLException {
         try (Statement stmt = conn.createStatement()) {
-            // Aynı abonelik ve aynı ödeme tarihi için mükerrer kaydedilmiş tahsilatları temizle (yalnızca ilkini koru)
+            addColumnSafely(stmt, "ALTER TABLE user_accounts ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'TRY';");
+            addColumnSafely(stmt, "ALTER TABLE user_accounts ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'Europe/Istanbul';");
+            addColumnSafely(stmt, "ALTER TABLE user_accounts ADD COLUMN tutorial_completed INTEGER NOT NULL DEFAULT 0;");
+            addColumnSafely(stmt, "ALTER TABLE agreement_acceptances ADD COLUMN contract_code TEXT NOT NULL DEFAULT '';");
+            addColumnSafely(stmt, "ALTER TABLE agreement_acceptances ADD COLUMN contract_title TEXT NOT NULL DEFAULT '';");
+            addColumnSafely(stmt, "ALTER TABLE agreement_acceptances ADD COLUMN mandatory INTEGER NOT NULL DEFAULT 1;");
+            addColumnSafely(stmt, "ALTER TABLE agreement_acceptances ADD COLUMN accepted INTEGER NOT NULL DEFAULT 1;");
             stmt.execute("""
                     DELETE FROM payment_history
                     WHERE rowid NOT IN (
@@ -276,6 +327,17 @@ public final class DatabaseMigrationManager {
                     );
                     """);
             stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_history_unique_cycle ON payment_history(workspace_id, subscription_id, payment_date);");
+        }
+    }
+
+    private static void applyV8TaxAndSeatMultiplierColumns(Connection conn) throws SQLException {
+        try (Statement stmt = conn.createStatement()) {
+            addColumnSafely(stmt, "ALTER TABLE financial_records ADD COLUMN vat_rate TEXT NOT NULL DEFAULT '0';");
+            addColumnSafely(stmt, "ALTER TABLE financial_records ADD COLUMN reverse_charge_vat INTEGER NOT NULL DEFAULT 0;");
+            addColumnSafely(stmt, "ALTER TABLE financial_records ADD COLUMN withholding_rate TEXT NOT NULL DEFAULT '0';");
+            addColumnSafely(stmt, "ALTER TABLE financial_records ADD COLUMN price_per_seat INTEGER NOT NULL DEFAULT 0;");
+            addColumnSafely(stmt, "ALTER TABLE financial_records ADD COLUMN vendor_tax_id TEXT NOT NULL DEFAULT '';");
+            addColumnSafely(stmt, "ALTER TABLE financial_records ADD COLUMN contract_notice_days INTEGER NOT NULL DEFAULT 0;");
         }
     }
 

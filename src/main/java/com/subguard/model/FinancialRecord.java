@@ -5,6 +5,7 @@ import com.subguard.interfaces.Exportable;
 import com.subguard.pattern.strategy.ExchangeRateProvider;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
@@ -25,6 +26,13 @@ public abstract class FinancialRecord implements Exportable {
     private String workspaceId = "default";
     private String department = "Genel";
     private String paymentMethod = "Kredi Kartı";
+
+    // Kurumsal Vergi ve Fiyatlandırma Gerçekçiliği (KDV, KDV-2, Stopaj, Koltuk Başına Fiyatlandırma, VKN)
+    private BigDecimal vatRate = BigDecimal.ZERO;
+    private boolean reverseChargeVat = false;
+    private BigDecimal withholdingRate = BigDecimal.ZERO;
+    private boolean pricePerSeat = false;
+    private String vendorTaxId = "";
 
     protected FinancialRecord(String title, BigDecimal baseAmount, Currency currency, Category category) {
         this(UUID.randomUUID().toString().substring(0, 8), title, baseAmount, currency, category, LocalDate.now());
@@ -129,6 +137,78 @@ public abstract class FinancialRecord implements Exportable {
 
     public void setPaymentMethod(String paymentMethod) {
         this.paymentMethod = (paymentMethod == null || paymentMethod.isBlank()) ? "Kredi Kartı" : paymentMethod.trim();
+    }
+
+    public BigDecimal getVatRate() {
+        return vatRate;
+    }
+
+    public void setVatRate(BigDecimal vatRate) {
+        if (vatRate == null || vatRate.compareTo(BigDecimal.ZERO) < 0) {
+            this.vatRate = BigDecimal.ZERO;
+        } else {
+            this.vatRate = vatRate;
+        }
+    }
+
+    public boolean isReverseChargeVat() {
+        return reverseChargeVat;
+    }
+
+    public void setReverseChargeVat(boolean reverseChargeVat) {
+        this.reverseChargeVat = reverseChargeVat;
+    }
+
+    public BigDecimal getWithholdingRate() {
+        return withholdingRate;
+    }
+
+    public void setWithholdingRate(BigDecimal withholdingRate) {
+        if (withholdingRate == null || withholdingRate.compareTo(BigDecimal.ZERO) < 0) {
+            this.withholdingRate = BigDecimal.ZERO;
+        } else {
+            this.withholdingRate = withholdingRate;
+        }
+    }
+
+    public boolean isPricePerSeat() {
+        return pricePerSeat;
+    }
+
+    public void setPricePerSeat(boolean pricePerSeat) {
+        this.pricePerSeat = pricePerSeat;
+    }
+
+    public String getVendorTaxId() {
+        return vendorTaxId;
+    }
+
+    public void setVendorTaxId(String vendorTaxId) {
+        this.vendorTaxId = vendorTaxId == null ? "" : vendorTaxId.trim();
+    }
+
+    /**
+     * Koltuk başına fiyatlandırma (per-seat pricing) etkinse ve kayıt bir {@link Subscription} ise,
+     * taban birim fiyatı toplam lisans koltuk sayısı ile çarparak efektif toplam taban tutarı döndürür.
+     */
+    public BigDecimal getEffectiveBaseAmount() {
+        if (pricePerSeat && this instanceof Subscription sub) {
+            return baseAmount.multiply(BigDecimal.valueOf(Math.max(1, sub.getLicenseTotalSeats())))
+                    .setScale(2, RoundingMode.HALF_UP);
+        }
+        return baseAmount;
+    }
+
+    public void copyTaxAndSeatMetadataFrom(FinancialRecord other) {
+        if (other == null) return;
+        this.setWorkspaceId(other.getWorkspaceId());
+        this.setDepartment(other.getDepartment());
+        this.setPaymentMethod(other.getPaymentMethod());
+        this.setVatRate(other.getVatRate());
+        this.setReverseChargeVat(other.isReverseChargeVat());
+        this.setWithholdingRate(other.getWithholdingRate());
+        this.setPricePerSeat(other.isPricePerSeat());
+        this.setVendorTaxId(other.getVendorTaxId());
     }
 
     private static String escapeCsv(String val) {

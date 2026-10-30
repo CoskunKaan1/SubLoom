@@ -57,6 +57,29 @@ public class RecordFormDialog {
         cmbPreset.getItems().addAll(availablePresets);
         cmbPreset.getSelectionModel().selectFirst();
         cmbPreset.setMaxWidth(Double.MAX_VALUE);
+        javafx.util.Callback<ListView<Object>, ListCell<Object>> presetCellFactory = lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(Object item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else if (item instanceof ServicePreset p) {
+                    StackPane logo = FxIcons.createServiceBrandAvatar(
+                            p.getServiceName(), 22, ThemePalette.fxCategoryColor(p.getCategory()));
+                    Label lbl = new Label(p.toString());
+                    HBox row = new HBox(9, logo, lbl);
+                    row.setAlignment(Pos.CENTER_LEFT);
+                    setText(null);
+                    setGraphic(row);
+                } else {
+                    setGraphic(null);
+                    setText(item.toString());
+                }
+            }
+        };
+        cmbPreset.setCellFactory(presetCellFactory);
+        cmbPreset.setButtonCell(presetCellFactory.call(null));
 
         TextField txtTitle = new TextField();
         txtTitle.setPromptText(isCompany
@@ -99,20 +122,25 @@ public class RecordFormDialog {
 
         ComboBox<String> cmbPaymentMethod = new ComboBox<>();
         cmbPaymentMethod.getItems().addAll(
-                "Kredi Kartı", "Sanal Kart", "Kurumsal Ticari Kart",
-                "Banka / Otomatik Ödeme", "App Store / Google Play"
+                I18n.translatePaymentMethod("Kredi Kartı"),
+                I18n.translatePaymentMethod("Sanal Kart"),
+                I18n.translatePaymentMethod("Kurumsal Ticari Kart"),
+                I18n.translatePaymentMethod("Banka / Otomatik Ödeme"),
+                I18n.translatePaymentMethod("App Store / Google Play")
         );
         cmbPaymentMethod.setEditable(true);
-        cmbPaymentMethod.setValue(isCompany ? "Kurumsal Ticari Kart" : "Kredi Kartı");
+        cmbPaymentMethod.setValue(I18n.translatePaymentMethod(isCompany ? "Kurumsal Ticari Kart" : "Kredi Kartı"));
         cmbPaymentMethod.setMaxWidth(Double.MAX_VALUE);
 
         TextField txtAssignedMembers = new TextField();
         txtAssignedMembers.setPromptText("ahmet@sirket.com, ayse@sirket.com");
 
         ComboBox<String> cmbDept = new ComboBox<>();
-        cmbDept.getItems().addAll(ServiceTemplateCatalog.CORPORATE_DEPARTMENTS);
+        for (String d : ServiceTemplateCatalog.CORPORATE_DEPARTMENTS) {
+            cmbDept.getItems().add(I18n.translateDepartment(d));
+        }
         cmbDept.setEditable(true);
-        cmbDept.setValue(isCompany ? "Mühendislik" : "Genel");
+        cmbDept.setValue(I18n.translateDepartment(isCompany ? "Mühendislik" : "Genel"));
         cmbDept.setMaxWidth(Double.MAX_VALUE);
 
         Spinner<Integer> spnTotalSeats = new Spinner<>(1, 10000, 1);
@@ -123,17 +151,46 @@ public class RecordFormDialog {
         spnUsedSeats.setEditable(true);
         spnUsedSeats.setMaxWidth(Double.MAX_VALUE);
 
+        Spinner<Integer> spnContractNoticeDays = new Spinner<>(0, 180, isCompany ? 30 : 0);
+        spnContractNoticeDays.setEditable(true);
+        spnContractNoticeDays.setMaxWidth(Double.MAX_VALUE);
+
+        CheckBox chkPricePerSeat = new CheckBox(I18n.trEn(
+                "Kullanıcı / Lisans Başına Fiyatlandırma (Tutar × Toplam Lisans)",
+                "Per-Seat Pricing (Unit Price × Total License Seats)"
+        ));
+        chkPricePerSeat.setStyle("-fx-font-weight: bold;");
+
+        TextField txtVatRate = new TextField("20");
+        txtVatRate.setPromptText("20, 10, 0");
+
+        CheckBox chkReverseChargeVat = new CheckBox(I18n.trEn(
+                "Yurt Dışı SaaS Sorumlu Sıfatıyla KDV (KDV-2)",
+                "Foreign SaaS Reverse-Charge VAT (KDV-2)"
+        ));
+
+        TextField txtWithholdingRate = new TextField("0");
+        txtWithholdingRate.setPromptText("0, 15, 20");
+
+        TextField txtVendorTaxId = new TextField();
+        txtVendorTaxId.setPromptText(I18n.trEn("Satıcı VKN / Vergi Kimlik No", "Vendor Tax ID / VAT Number"));
+
         // Mevcut kayıt düzenleniyorsa alanları doldur
         if (existingRecord != null) {
             txtTitle.setText(existingRecord.getTitle());
             txtAmount.setText(existingRecord.getBaseAmount().toPlainString());
             cmbCurrency.setValue(existingRecord.getCurrency());
             cmbCategory.setValue(existingRecord.getCategory());
+            chkPricePerSeat.setSelected(existingRecord.isPricePerSeat());
+            txtVatRate.setText(existingRecord.getVatRate().toPlainString());
+            chkReverseChargeVat.setSelected(existingRecord.isReverseChargeVat());
+            txtWithholdingRate.setText(existingRecord.getWithholdingRate().toPlainString());
+            txtVendorTaxId.setText(existingRecord.getVendorTaxId());
             if (existingRecord.getDepartment() != null && !existingRecord.getDepartment().isBlank()) {
-                cmbDept.setValue(existingRecord.getDepartment());
+                cmbDept.setValue(I18n.translateDepartment(existingRecord.getDepartment()));
             }
             if (existingRecord.getPaymentMethod() != null && !existingRecord.getPaymentMethod().isBlank()) {
-                cmbPaymentMethod.setValue(existingRecord.getPaymentMethod());
+                cmbPaymentMethod.setValue(I18n.translatePaymentMethod(existingRecord.getPaymentMethod()));
             }
             if (existingRecord instanceof Subscription sub) {
                 cmbCycle.setValue(sub.getBillingCycle());
@@ -142,6 +199,7 @@ public class RecordFormDialog {
                 chkActive.setSelected(sub.isActive());
                 spnTotalSeats.getValueFactory().setValue(Math.max(1, sub.getLicenseTotalSeats()));
                 spnUsedSeats.getValueFactory().setValue(Math.max(0, sub.getLicenseUsedSeats()));
+                spnContractNoticeDays.getValueFactory().setValue(Math.max(0, sub.getContractNoticeDays()));
                 txtAssignedMembers.setText(sub.getAssignedMembers());
                 if (sub instanceof AnnualSubscription annual) {
                     txtDiscount.setText(annual.getDiscountPercent().toPlainString());
@@ -171,7 +229,7 @@ public class RecordFormDialog {
             cmbCurrency.setValue(preset.getCurrency());
             cmbCategory.setValue(preset.getCategory());
             if (isCompany) {
-                cmbDept.setValue(ServiceTemplateCatalog.suggestDepartmentForService(preset.getFullTitle(), preset.getCategory()));
+                cmbDept.setValue(I18n.translateDepartment(ServiceTemplateCatalog.suggestDepartmentForService(preset.getFullTitle(), preset.getCategory())));
             }
             if (cmbCycle.getItems().contains(preset.getCycle())) {
                 cmbCycle.setValue(preset.getCycle());
@@ -253,7 +311,7 @@ public class RecordFormDialog {
         for (ServicePreset preset : distinctBrandChips) {
             Button chip = new Button(
                     preset.getServiceName(),
-                    FxIcons.createServiceBrandAvatar(preset.getServiceName(), 18, ThemePalette.fxCategoryColor(preset.getCategory()))
+                    FxIcons.createServiceBrandAvatar(preset.getServiceName(), 22, ThemePalette.fxCategoryColor(preset.getCategory()))
             );
             chip.setUserData(preset.getFullTitle());
             chip.getStyleClass().add("btn-secondary");
@@ -282,7 +340,7 @@ public class RecordFormDialog {
                 quickChips,
                 lblPresetInfo,
                 createFieldBlock(I18n.trEn("Tüm Hazır Şablonlar", "All Service Templates"), cmbPreset),
-                createFieldBlock(I18n.trEn("Abonelik / Servis Adı *", "Subscription / Service Name *"), txtTitle),
+                createTitleFieldWithLiveLogo(I18n.trEn("Abonelik / Servis Adı *", "Subscription / Service Name *"), txtTitle, cmbCategory),
                 createFieldBlock(I18n.trEn("Kategori *", "Category *"), cmbCategory)
         );
         if (isCompany) {
@@ -320,6 +378,9 @@ public class RecordFormDialog {
                 createFieldBlock(I18n.trEn("Ödeme Periyodu *", "Billing Cycle *"), cmbCycle),
                 discountBlock
         );
+        if (isCompany) {
+            step2Pane.getChildren().add(chkPricePerSeat);
+        }
 
         // Adım 3 Görünümü: Tarih ve Detaylar
         VBox step3Pane = new VBox(14);
@@ -341,10 +402,22 @@ public class RecordFormDialog {
             HBox.setHgrow(usedBox, Priority.ALWAYS);
             seatsRow.getChildren().addAll(totBox, usedBox);
 
+            HBox taxRatesRow = new HBox(12);
+            VBox vatBox = createFieldBlock(I18n.trEn("KDV Oranı (%)", "VAT Rate (%)"), txtVatRate);
+            VBox stopajBox = createFieldBlock(I18n.trEn("Stopaj Oranı (%)", "Withholding Rate (%)"), txtWithholdingRate);
+            HBox.setHgrow(vatBox, Priority.ALWAYS);
+            HBox.setHgrow(stopajBox, Priority.ALWAYS);
+            taxRatesRow.getChildren().addAll(vatBox, stopajBox);
+
             step3Pane.getChildren().addAll(
                     new Separator(),
                     seatsRow,
-                    createFieldBlock(I18n.trEn("Atanan Çalışan E-postaları (Offboarding Takibi)", "Assigned Employee Emails (Offboarding)"), txtAssignedMembers)
+                    createFieldBlock(I18n.trEn("Atanan Çalışan E-postaları (Offboarding Takibi)", "Assigned Employee Emails (Offboarding)"), txtAssignedMembers),
+                    createFieldBlock(I18n.trEn("Sözleşme Otomatik Yenileme İhbar Süresi (Gün — 0: Yok)", "Contract Auto-Renewal Notice Period (Days — 0: None)"), spnContractNoticeDays),
+                    new Separator(),
+                    taxRatesRow,
+                    chkReverseChargeVat,
+                    createFieldBlock(I18n.trEn("Satıcı VKN / Vergi No", "Vendor Tax ID / VKN"), txtVendorTaxId)
             );
         }
 
@@ -407,6 +480,24 @@ public class RecordFormDialog {
                         createSummaryLine(I18n.trEn("Departman", "Department"), deptVal),
                         createSummaryLine(I18n.trEn("Lisans Koltuk", "License Seats"), spnUsedSeats.getValue() + " / " + spnTotalSeats.getValue())
                 );
+                if (chkPricePerSeat.isSelected()) {
+                    try {
+                        BigDecimal unitAmt = new BigDecimal(txtAmount.getText().trim().replace(',', '.'));
+                        BigDecimal totAmt = unitAmt.multiply(BigDecimal.valueOf(spnTotalSeats.getValue()));
+                        infoCard.getChildren().add(createSummaryLine(
+                                I18n.trEn("Koltuk Başına Hesap", "Per-Seat Pricing"),
+                                unitAmt + " × " + spnTotalSeats.getValue() + " Seat = " + totAmt + " " + (cmbCurrency.getValue() != null ? cmbCurrency.getValue().getSymbol() : "")
+                        ));
+                    } catch (Exception ignored) {
+                    }
+                }
+                String taxLine = "KDV %" + txtVatRate.getText().trim()
+                        + (chkReverseChargeVat.isSelected() ? " (KDV-2 Sorumlu)" : "")
+                        + (!"0".equals(txtWithholdingRate.getText().trim()) ? " | Stopaj %" + txtWithholdingRate.getText().trim() : "");
+                infoCard.getChildren().add(createSummaryLine(I18n.trEn("Vergi Durumu", "Tax Status"), taxLine));
+                if (!txtVendorTaxId.getText().isBlank()) {
+                    infoCard.getChildren().add(createSummaryLine(I18n.trEn("Satıcı VKN", "Vendor Tax ID"), txtVendorTaxId.getText().trim()));
+                }
             }
             summaryRowsBox.getChildren().add(infoCard);
         };
@@ -506,6 +597,7 @@ public class RecordFormDialog {
                         sub.setLicenseTotalSeats(tot);
                         sub.setLicenseUsedSeats(used);
                         sub.setAssignedMembers(txtAssignedMembers.getText());
+                        sub.setContractNoticeDays(spnContractNoticeDays.getValue() != null ? spnContractNoticeDays.getValue() : 0);
                     } else {
                         sub.setDepartment("Kişisel");
                         sub.setLicenseTotalSeats(1);
@@ -517,6 +609,23 @@ public class RecordFormDialog {
                             ? (selectedDept == null || selectedDept.isBlank() ? "Genel" : selectedDept.trim())
                             : "Kişisel");
                 }
+
+                BigDecimal vat = BigDecimal.ZERO;
+                try {
+                    vat = new BigDecimal(txtVatRate.getText().trim().replace(',', '.'));
+                } catch (Exception ignored) {
+                }
+                BigDecimal withholding = BigDecimal.ZERO;
+                try {
+                    withholding = new BigDecimal(txtWithholdingRate.getText().trim().replace(',', '.'));
+                } catch (Exception ignored) {
+                }
+
+                created.setPricePerSeat(isCompany && chkPricePerSeat.isSelected());
+                created.setVatRate(isCompany ? vat : BigDecimal.ZERO);
+                created.setReverseChargeVat(isCompany && chkReverseChargeVat.isSelected());
+                created.setWithholdingRate(isCompany ? withholding : BigDecimal.ZERO);
+                created.setVendorTaxId(isCompany ? txtVendorTaxId.getText().trim() : "");
 
                 resultRef.set(created);
                 stage.close();
@@ -631,6 +740,31 @@ public class RecordFormDialog {
         stage.showAndWait();
 
         return resultRef.get();
+    }
+
+    private static VBox createTitleFieldWithLiveLogo(String labelText, TextField txtTitle, ComboBox<Category> cmbCategory) {
+        StackPane liveLogoHolder = new StackPane();
+        liveLogoHolder.setPrefSize(34, 34);
+        liveLogoHolder.setMinSize(34, 34);
+        liveLogoHolder.setMaxSize(34, 34);
+        Runnable updateLiveLogo = () -> {
+            Category cat = cmbCategory.getValue() != null ? cmbCategory.getValue() : Category.SOFTWARE;
+            String titleVal = txtTitle.getText() != null && !txtTitle.getText().isBlank() ? txtTitle.getText() : "SubLoom";
+            liveLogoHolder.getChildren().setAll(
+                    FxIcons.createServiceBrandAvatar(titleVal, 34, ThemePalette.fxCategoryColor(cat))
+            );
+        };
+        updateLiveLogo.run();
+        txtTitle.textProperty().addListener((obs, o, n) -> updateLiveLogo.run());
+        cmbCategory.valueProperty().addListener((obs, o, n) -> updateLiveLogo.run());
+        HBox.setHgrow(txtTitle, Priority.ALWAYS);
+        HBox row = new HBox(10, liveLogoHolder, txtTitle);
+        row.setAlignment(Pos.CENTER_LEFT);
+        VBox box = new VBox(5);
+        Label lbl = new Label(labelText);
+        lbl.setStyle("-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: " + ThemePalette.toHex(ThemePalette.textSecondary()) + ";");
+        box.getChildren().addAll(lbl, row);
+        return box;
     }
 
     private static VBox createFieldBlock(String labelText, Control control) {

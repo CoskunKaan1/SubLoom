@@ -27,6 +27,7 @@ public class PersonalOverviewPanel extends VBox implements BudgetObserver {
 
     private List<FinancialRecord> cachedRecords = new ArrayList<>();
     private BudgetAnalysisService cachedService;
+    private final Label catTitle = new Label();
     private final VBox categorySimpleContainer = new VBox(8);
 
     public PersonalOverviewPanel(Runnable onAddSubscriptionAction, Runnable onNavigateToSubscriptionsAction) {
@@ -34,7 +35,7 @@ public class PersonalOverviewPanel extends VBox implements BudgetObserver {
         getStyleClass().add("surface-card");
         setMaxWidth(Double.MAX_VALUE);
 
-        Label catTitle = new Label(I18n.trEn("KATEGORİ BAZLI AYLIK HARCAMA DAĞILIMI", "MONTHLY SPENDING BY CATEGORY"));
+        catTitle.setText(I18n.trEn("KATEGORİ BAZLI AYLIK HARCAMA DAĞILIMI", "MONTHLY SPENDING BY CATEGORY"));
         catTitle.getStyleClass().add("section-title");
 
         getChildren().addAll(catTitle, categorySimpleContainer);
@@ -53,6 +54,7 @@ public class PersonalOverviewPanel extends VBox implements BudgetObserver {
     }
 
     private void refreshOverview() {
+        catTitle.setText(I18n.trEn("KATEGORİ BAZLI AYLIK HARCAMA DAĞILIMI", "MONTHLY SPENDING BY CATEGORY"));
         if (cachedService == null) return;
 
         categorySimpleContainer.getChildren().clear();

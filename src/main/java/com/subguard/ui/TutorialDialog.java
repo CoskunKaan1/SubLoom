@@ -70,11 +70,11 @@ public class TutorialDialog {
         Scene scene = new Scene(root, 660, 470);
         ThemePalette.applyFxTheme(scene);
         stage.setScene(scene);
-        stage.showAndWait();
-
         if (onCompleted != null) {
             onCompleted.accept(true);
         }
+        stage.showAndWait();
+
         Runnable next = pendingAction.get();
         if (next != null) {
             javafx.application.Platform.runLater(next);

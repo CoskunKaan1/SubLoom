@@ -17,6 +17,11 @@ public class MonthlySubscription extends Subscription {
     }
 
     public MonthlySubscription(String id, String title, BigDecimal baseAmount, Currency currency,
+                               LocalDate billingStartDate, Category category, String associatedEmail) {
+        this(id, title, baseAmount, currency, category, LocalDate.now(), billingStartDate, true, associatedEmail);
+    }
+
+    public MonthlySubscription(String id, String title, BigDecimal baseAmount, Currency currency,
                                Category category, LocalDate createdAt, LocalDate billingStartDate,
                                boolean active, String associatedEmail) {
         super(id, title, baseAmount, currency, category, createdAt, billingStartDate, active, associatedEmail, BillingCycle.MONTHLY);
@@ -28,7 +33,7 @@ public class MonthlySubscription extends Subscription {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
         Currency target = targetCurrency == null ? Currency.TRY : targetCurrency;
-        return rateProvider.convert(getBaseAmount(), getCurrency(), target);
+        return rateProvider.convert(getEffectiveBaseAmount(), getCurrency(), target);
     }
 
     @Override

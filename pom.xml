@@ -6,8 +6,8 @@
 
     <groupId>com.subguard</groupId>
     <artifactId>subguard</artifactId>
-    <version>1.0.0</version>
-    <name>SubLoom - Akıllı Abonelik ve Harcama Yönetim Platformu</name>
+    <version>2.7.0</version>
+    <name>SubLoom v2.7 - Windows Akıllı Abonelik ve Harcama Yönetim Platformu</name>
     <description>SubLoom Bireysel ve Kurumsal Abonelik Yönetim Platformu (JavaFX, SQLite, Hazır Katalog, TCMB Canlı Kur, Fatura/Ekstre Tarama)</description>
 
     <properties>
@@ -97,6 +97,13 @@
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>
             <version>2.0.31</version>
+        </dependency>
+
+        <!-- Windows DPAPI (CryptProtectData) Yerel Anahtar Kasası (JNA Platform) -->
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform</artifactId>
+            <version>5.14.0</version>
         </dependency>
 
         <!-- JUnit 5 Birim Test Kütüphanesi -->

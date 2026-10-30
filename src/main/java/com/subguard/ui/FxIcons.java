@@ -3,20 +3,30 @@ package com.subguard.ui;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.shape.StrokeLineJoin;
+import javafx.stage.Stage;
 
+import java.io.InputStream;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * SubLoom Vektörel SVG İkon ve Marka Rozeti Kütüphanesi (Lucide / Feather tasarım sisteminden uyarlanmış keskin vektörler).
- * Popüler dijital ve kurumsal servisler için özgün marka renkli vektörel rozetler üretir.
+ * SubLoom Gerçek Marka Logosu ve Vektörel SVG İkon Kütüphanesi.
+ * Popüler 72+ dijital ve kurumsal abonelik servisi için yüksek çözünürlüklü gerçek marka logolarını
+ * (/logos/*.png) ve SubLoom özel uygulama logosunu (/logos/subloom.png) önbellekli olarak yükler.
  */
 public final class FxIcons {
+
+    public static final String APP_LOGO_KEY = "subloom";
+    private static final Map<String, Image> BRAND_LOGO_CACHE = new ConcurrentHashMap<>();
 
     public static final String Sparkles = "M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z";
     public static final String Globe = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z";
@@ -36,7 +46,7 @@ public final class FxIcons {
     public static final String SearchScan = "M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2 M7 12h10";
     public static final String CreditCard = "M2 5h20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M0 10h24";
     public static final String Dashboard = "M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z";
-    public static final String Settings = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z";
+    public static final String Settings = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0-4h-.09a1.65 1.65 0 0 0-1.51 1z";
     public static final String Plus = "M12 5v14 M5 12h14";
 
     private FxIcons() {
@@ -46,7 +56,45 @@ public final class FxIcons {
         return svgStroke(pathData, size, color, 2.0);
     }
 
+    public static Image getAppLogoImage() {
+        return loadBrandLogoImage(APP_LOGO_KEY);
+    }
+
+    public static void applyWindowIcon(Stage stage) {
+        if (stage == null) return;
+        try {
+            Image appLogo = getAppLogoImage();
+            if (appLogo != null && !appLogo.isError() && appLogo.getWidth() > 0) {
+                if (!stage.getIcons().contains(appLogo)) {
+                    stage.getIcons().setAll(appLogo);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static StackPane createBrandBadge(double size) {
+        Image appLogo = getAppLogoImage();
+        if (appLogo != null && !appLogo.isError() && appLogo.getWidth() > 0) {
+            ImageView iv = new ImageView(appLogo);
+            iv.setFitWidth(size);
+            iv.setFitHeight(size);
+            iv.setPreserveRatio(true);
+            iv.setSmooth(true);
+
+            Rectangle clip = new Rectangle(size, size);
+            clip.setArcWidth(size * 0.28);
+            clip.setArcHeight(size * 0.28);
+            iv.setClip(clip);
+
+            StackPane badge = new StackPane(iv);
+            badge.setPrefSize(size, size);
+            badge.setMinSize(size, size);
+            badge.setMaxSize(size, size);
+            badge.setAlignment(Pos.CENTER);
+            return badge;
+        }
+
         Rectangle bg = new Rectangle(size, size);
         bg.setArcWidth(12);
         bg.setArcHeight(12);
@@ -83,8 +131,133 @@ public final class FxIcons {
     }
 
     /**
-     * Popüler 30+ dijital ve kurumsal servis için özgün marka rengi ve vektörel sembol/monogram içeren
-     * profesyonel servis rozeti üretir.
+     * Servis başlığını normalize ederek /logos/<brandKey>.png dosya anahtarına eşler.
+     * Özelden genele doğru sıralanmıştır (ör. "GitHub Copilot" -> "copilot", "Google One" -> "google_one").
+     */
+    public static String resolveBrandLogoKey(String serviceTitle) {
+        if (serviceTitle == null || serviceTitle.isBlank()) {
+            return null;
+        }
+        String norm = serviceTitle.trim()
+                .replace('İ', 'i')
+                .replace('I', 'i')
+                .replace('ı', 'i')
+                .replace('Ş', 's')
+                .replace('ş', 's')
+                .replace('Ğ', 'g')
+                .replace('ğ', 'g')
+                .replace('Ü', 'u')
+                .replace('ü', 'u')
+                .replace('Ö', 'o')
+                .replace('ö', 'o')
+                .replace('Ç', 'c')
+                .replace('ç', 'c')
+                .toLowerCase(Locale.ROOT);
+
+        if (norm.contains("subloom")) return APP_LOGO_KEY;
+
+        // Dijital Yayın & Medya
+        if (norm.contains("netflix")) return "netflix";
+        if (norm.contains("spotify")) return "spotify";
+        if (norm.contains("youtube")) return "youtube";
+        if (norm.contains("disney")) return "disney";
+        if (norm.contains("apple music")) return "apple_music";
+        if (norm.contains("apple tv")) return "apple_tv";
+        if (norm.contains("blutv")) return "blutv";
+        if (norm.contains("exxen")) return "exxen";
+        if (norm.contains("tod") || norm.contains("bein")) return "tod";
+        if (norm.contains("gain")) return "gain";
+        if (norm.contains("tv+") || norm.contains("tv plus") || norm.contains("tvplus") || norm.contains("turkcell tv")) return "tvplus";
+        if (norm.contains("s sport") || norm.contains("ssport")) return "ssport";
+        if (norm.contains("mubi")) return "mubi";
+        if (norm.contains("crunchyroll")) return "crunchyroll";
+
+        // Bulut & Altyapı (Amazon / Google / Apple / Microsoft alt servisleri önce kontrol edilir)
+        if (norm.contains("aws") || norm.contains("amazon web")) return "aws";
+        if (norm.contains("amazon") || norm.contains("prime video") || norm.contains("prime")) return "amazon";
+        if (norm.contains("copilot")) return "copilot";
+        if (norm.contains("gitlab")) return "gitlab";
+        if (norm.contains("github")) return "github";
+        if (norm.contains("chatgpt") || norm.contains("openai")) return "chatgpt";
+        if (norm.contains("claude") || norm.contains("anthropic")) return "claude";
+        if (norm.contains("gemini") || norm.contains("google ai") || norm.contains("google pro")) return "gemini";
+        if (norm.contains("google one") || norm.contains("googleone") || norm.contains("google depolama") || norm.contains("google storage")) return "google_one";
+        if (norm.contains("google") || norm.contains("workspace")) return "google";
+        if (norm.contains("icloud")) return "icloud";
+        if (norm.contains("apple") || norm.contains("itunes") || norm.contains("app store")) return "apple";
+        if (norm.contains("azure")) return "azure";
+        if (norm.contains("onedrive")) return "onedrive";
+        if (norm.contains("microsoft") || norm.contains("office") || norm.contains("365")) return "microsoft";
+        if (norm.contains("cloudflare")) return "cloudflare";
+        if (norm.contains("digitalocean")) return "digitalocean";
+        if (norm.contains("dropbox")) return "dropbox";
+
+        // Yazılım, Tasarım, Mühendislik & Kurumsal SaaS
+        if (norm.contains("jetbrains") || norm.contains("intellij") || norm.contains("pycharm") || norm.contains("webstorm")) return "jetbrains";
+        if (norm.contains("adobe") || norm.contains("photoshop") || norm.contains("illustrator") || norm.contains("creative cloud")) return "adobe";
+        if (norm.contains("figma")) return "figma";
+        if (norm.contains("canva")) return "canva";
+        if (norm.contains("miro")) return "miro";
+        if (norm.contains("framer")) return "framer";
+        if (norm.contains("sketch")) return "sketch";
+        if (norm.contains("slack")) return "slack";
+        if (norm.contains("notion")) return "notion";
+        if (norm.contains("zoom")) return "zoom";
+        if (norm.contains("cursor")) return "cursor";
+        if (norm.contains("midjourney")) return "midjourney";
+        if (norm.contains("perplexity")) return "perplexity";
+        if (norm.contains("docker")) return "docker";
+        if (norm.contains("postman")) return "postman";
+        if (norm.contains("vercel")) return "vercel";
+        if (norm.contains("sentry")) return "sentry";
+        if (norm.contains("linear")) return "linear";
+        if (norm.contains("jira") || norm.contains("atlassian") || norm.contains("confluence")) return "jira";
+        if (norm.contains("trello")) return "trello";
+        if (norm.contains("asana")) return "asana";
+        if (norm.contains("monday")) return "monday";
+        if (norm.contains("hubspot")) return "hubspot";
+        if (norm.contains("mailchimp")) return "mailchimp";
+        if (norm.contains("semrush")) return "semrush";
+        if (norm.contains("ahrefs")) return "ahrefs";
+        if (norm.contains("salesforce")) return "salesforce";
+        if (norm.contains("linkedin")) return "linkedin";
+
+        // Oyun
+        if (norm.contains("xbox") || norm.contains("game pass")) return "xbox";
+        if (norm.contains("playstation") || norm.contains("ps plus") || norm.contains("psn")) return "playstation";
+        if (norm.contains("discord")) return "discord";
+        if (norm.contains("steam")) return "steam";
+        if (norm.contains("ea play") || norm.contains("ea sports") || norm.contains("electronic arts")) return "ea_play";
+
+        // Eğitim & Alışveriş Üyelikleri
+        if (norm.contains("duolingo")) return "duolingo";
+        if (norm.contains("udemy")) return "udemy";
+        if (norm.contains("coursera")) return "coursera";
+        if (norm.contains("pluralsight")) return "pluralsight";
+        if (norm.contains("hepsiburada")) return "hepsiburada";
+        if (norm.contains("yemeksepeti")) return "yemeksepeti";
+        if (norm.contains("trendyol")) return "trendyol";
+        return null;
+    }
+
+    private static Image loadBrandLogoImage(String brandKey) {
+        if (brandKey == null) return null;
+        return BRAND_LOGO_CACHE.computeIfAbsent(brandKey, key -> {
+            String resourcePath = "/logos/" + key + ".png";
+            try (InputStream is = FxIcons.class.getResourceAsStream(resourcePath)) {
+                if (is != null) {
+                    return new Image(is);
+                }
+            } catch (Throwable ignored) {
+                // Headless / stub ortamında güvenli geri dönüş
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Popüler 37+ dijital ve kurumsal servis için yüksek çözünürlüklü gerçek marka logosunu (/logos/*.png)
+     * yuvarlatılmış rozet içinde döndürür; özel servis adlarında vektörel rozet üretir.
      */
     public static StackPane createServiceBrandAvatar(String serviceTitle, double size) {
         return createServiceBrandAvatar(serviceTitle, size, ThemePalette.fxPrimary());
@@ -94,6 +267,30 @@ public final class FxIcons {
         if (serviceTitle == null || serviceTitle.isBlank()) {
             return createAvatarBadge("S", size, fallbackColor);
         }
+
+        String brandKey = resolveBrandLogoKey(serviceTitle);
+        Image logoImg = loadBrandLogoImage(brandKey);
+        if (logoImg != null && !logoImg.isError() && logoImg.getWidth() > 0) {
+            ImageView iv = new ImageView(logoImg);
+            iv.setFitWidth(size);
+            iv.setFitHeight(size);
+            iv.setPreserveRatio(true);
+            iv.setSmooth(true);
+
+            Rectangle clip = new Rectangle(size, size);
+            clip.setArcWidth(size * 0.28);
+            clip.setArcHeight(size * 0.28);
+            iv.setClip(clip);
+
+            StackPane badge = new StackPane(iv);
+            badge.setPrefSize(size, size);
+            badge.setMinSize(size, size);
+            badge.setMaxSize(size, size);
+            badge.setAlignment(Pos.CENTER);
+            return badge;
+        }
+
+        // Özel / bilinmeyen servis adları için renkli vektörel yedek rozet
         String lower = serviceTitle.trim().toLowerCase(Locale.ROOT);
         Color brandColor = fallbackColor;
         String symbol = serviceTitle.trim().substring(0, 1).toUpperCase(Locale.ROOT);
@@ -108,60 +305,18 @@ public final class FxIcons {
         } else if (lower.contains("youtube")) {
             brandColor = Color.rgb(255, 0, 51);
             svgGlyph = "M5 3l14 9-14 9V3z";
-        } else if (lower.contains("disney")) {
-            brandColor = Color.rgb(17, 60, 207);
-            symbol = "D+";
-        } else if (lower.contains("amazon") || lower.contains("aws")) {
-            brandColor = Color.rgb(255, 153, 0);
-            symbol = lower.contains("aws") ? "AWS" : "a";
         } else if (lower.contains("github") || lower.contains("copilot")) {
             brandColor = Color.rgb(139, 92, 246);
             svgGlyph = "M16 18l6-6-6-6 M8 6l-6 6 6 6";
         } else if (lower.contains("chatgpt") || lower.contains("openai")) {
             brandColor = Color.rgb(16, 163, 127);
             svgGlyph = Sparkles;
-        } else if (lower.contains("claude") || lower.contains("anthropic")) {
-            brandColor = Color.rgb(217, 119, 87);
-            symbol = "AI";
-        } else if (lower.contains("google") || lower.contains("gemini") || lower.contains("workspace")) {
-            brandColor = Color.rgb(66, 133, 244);
-            symbol = "G";
         } else if (lower.contains("icloud") || lower.contains("apple")) {
             brandColor = Color.rgb(56, 189, 248);
             svgGlyph = "M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z";
-        } else if (lower.contains("jetbrains") || lower.contains("intellij")) {
-            brandColor = Color.rgb(252, 49, 140);
-            symbol = "JB";
-        } else if (lower.contains("adobe")) {
-            brandColor = Color.rgb(250, 15, 0);
-            symbol = "Ai";
-        } else if (lower.contains("figma")) {
-            brandColor = Color.rgb(162, 89, 255);
-            symbol = "Fg";
-        } else if (lower.contains("slack")) {
-            brandColor = Color.rgb(224, 30, 90);
-            symbol = "#";
         } else if (lower.contains("microsoft") || lower.contains("office") || lower.contains("365")) {
             brandColor = Color.rgb(0, 120, 212);
             svgGlyph = Dashboard;
-        } else if (lower.contains("xbox")) {
-            brandColor = Color.rgb(16, 124, 16);
-            symbol = "X";
-        } else if (lower.contains("playstation") || lower.contains("ps plus")) {
-            brandColor = Color.rgb(0, 67, 156);
-            symbol = "PS";
-        } else if (lower.contains("discord")) {
-            brandColor = Color.rgb(88, 101, 242);
-            symbol = "DC";
-        } else if (lower.contains("notion")) {
-            brandColor = Color.rgb(148, 163, 184);
-            symbol = "N";
-        } else if (lower.contains("zoom")) {
-            brandColor = Color.rgb(45, 140, 255);
-            symbol = "Zm";
-        } else if (lower.contains("hepsiburada")) {
-            brandColor = Color.rgb(255, 96, 0);
-            symbol = "hb";
         }
 
         Rectangle bg = new Rectangle(size, size);

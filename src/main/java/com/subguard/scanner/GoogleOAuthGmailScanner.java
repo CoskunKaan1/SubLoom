@@ -87,6 +87,39 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
         return clientSecretFile;
     }
 
+    /**
+     * Kullanıcının seçtiği Google OAuth JSON dosyasını doğrular ve uygulama veri dizinine
+     * {@code client_secret.json} olarak kopyalar.
+     */
+    public static Path installClientSecretFile(Path appDataDir, Path sourceFile) throws IOException {
+        if (appDataDir == null || sourceFile == null || !Files.isRegularFile(sourceFile)) {
+            throw new IllegalArgumentException("Geçerli bir client_secret.json dosyası seçilmelidir.");
+        }
+        String content = Files.readString(sourceFile, StandardCharsets.UTF_8);
+        return installClientSecretJsonContent(appDataDir, content);
+    }
+
+    /**
+     * Ham Google OAuth JSON metnini doğrular ve uygulama veri dizinine {@code client_secret.json} olarak kaydeder.
+     */
+    public static Path installClientSecretJsonContent(Path appDataDir, String jsonContent) throws IOException {
+        if (appDataDir == null || jsonContent == null || jsonContent.isBlank()) {
+            throw new IllegalArgumentException("Geçerli bir client_secret.json içeriği girilmelidir.");
+        }
+        String trimmed = jsonContent.trim();
+        if (!trimmed.contains("client_id") || (!trimmed.contains("installed") && !trimmed.contains("web"))) {
+            throw new IllegalArgumentException("Girilen JSON geçerli bir Google OAuth 2.0 istemci (client_secret.json) yapısı içermiyor.");
+        }
+        Files.createDirectories(appDataDir);
+        Path target = appDataDir.resolve("client_secret.json");
+        Files.writeString(target, trimmed, StandardCharsets.UTF_8);
+        return target;
+    }
+
+    public Path installClientSecretFile(Path sourceFile) throws IOException {
+        return installClientSecretFile(clientSecretFile.getParent(), sourceFile);
+    }
+
     public static void clearWorkspaceCache(String workspaceId) {
         if (workspaceId == null || workspaceId.isBlank()) return;
         String prefix = workspaceId.trim() + ":";
@@ -110,14 +143,22 @@ public class GoogleOAuthGmailScanner implements InvoiceScanner {
         try (Reader reader = Files.newBufferedReader(clientSecretFile, StandardCharsets.UTF_8)) {
             secrets = GoogleClientSecrets.load(JSON_FACTORY, reader);
         }
-        GoogleAuthorizationCodeFlow flow = new GoogleAuthorizationCodeFlow.Builder(
-                transport, JSON_FACTORY, secrets, SCOPES)
-                .setDataStoreFactory(new FileDataStoreFactory(tokenStoreDir.toFile()))
-                .setAccessType("offline")
-                .build();
-        LocalServerReceiver receiver = new LocalServerReceiver.Builder().setPort(-1).build(); // rastgele boş port
-        // Varsayılan tarayıcıda Google onay ekranını açar
-        return new AuthorizationCodeInstalledApp(flow, receiver).authorize(workspaceId);
+        WorkspaceCredentialStore.decryptStoredCredentialForSession(tokenStoreDir);
+        try {
+            GoogleAuthorizationCodeFlow flow = new GoogleAuthorizationCodeFlow.Builder(
+                    transport, JSON_FACTORY, secrets, SCOPES)
+                    .setDataStoreFactory(new FileDataStoreFactory(tokenStoreDir.toFile()))
+                    .setAccessType("offline")
+                    .build();
+            LocalServerReceiver receiver = new LocalServerReceiver.Builder().setPort(-1).build(); // rastgele boş port
+            // Varsayılan tarayıcıda Google onay ekranını açar
+            return new AuthorizationCodeInstalledApp(flow, receiver).authorize(workspaceId);
+        } finally {
+            try {
+                WorkspaceCredentialStore.encryptStoredCredentialAtRest(tokenStoreDir);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @Override

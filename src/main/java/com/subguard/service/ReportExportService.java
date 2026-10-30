@@ -639,6 +639,11 @@ public class ReportExportService {
         o.addProperty("reminderDaysBefore", sub == null ? 3 : sub.getReminderDaysBefore());
         o.addProperty("licenseTotalSeats", sub == null ? 1 : sub.getLicenseTotalSeats());
         o.addProperty("licenseUsedSeats", sub == null ? 1 : sub.getLicenseUsedSeats());
+        o.addProperty("vatRate", record.getVatRate().toPlainString());
+        o.addProperty("reverseChargeVat", record.isReverseChargeVat());
+        o.addProperty("withholdingRate", record.getWithholdingRate().toPlainString());
+        o.addProperty("pricePerSeat", record.isPricePerSeat());
+        o.addProperty("vendorTaxId", record.getVendorTaxId());
         return o;
     }
 
@@ -723,6 +728,21 @@ public class ReportExportService {
             sub.setReminderDaysBefore(days);
             sub.setLicenseTotalSeats(total);
             sub.setLicenseUsedSeats(used);
+        }
+        if (o.has("vatRate")) {
+            try { record.setVatRate(new BigDecimal(o.get("vatRate").getAsString())); } catch (Exception ignored) {}
+        }
+        if (o.has("reverseChargeVat")) {
+            try { record.setReverseChargeVat(o.get("reverseChargeVat").getAsBoolean()); } catch (Exception ignored) {}
+        }
+        if (o.has("withholdingRate")) {
+            try { record.setWithholdingRate(new BigDecimal(o.get("withholdingRate").getAsString())); } catch (Exception ignored) {}
+        }
+        if (o.has("pricePerSeat")) {
+            try { record.setPricePerSeat(o.get("pricePerSeat").getAsBoolean()); } catch (Exception ignored) {}
+        }
+        if (o.has("vendorTaxId")) {
+            try { record.setVendorTaxId(o.get("vendorTaxId").getAsString()); } catch (Exception ignored) {}
         }
         return record;
     }
