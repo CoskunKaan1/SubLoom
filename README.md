@@ -50,7 +50,7 @@ Uygulama her çalışma alanının verilerini SQLite üzerinde `workspace_id` ba
   * Kurumsal yazılım envanteri, lisans koltuk kapasitesi (`kullanılan / toplam`), departman maliyet kırılımı, kurumsal bütçe kontrolü ve döviz kur riski analizi.
   * **Navigasyon:** `1. Genel Bakış & Abonelikler`, `2. Lisanslar ve Kullanımlar` (`CompanyLicenseAndDeptPanel`), `3. Maliyetler ve Raporlar` (`AnalyticsChartPanel`), `4. Yenilemeler ve Hatırlatıcılar` (`SmartAdvisorAndCalendarPanel`), `5. Ayarlar`.
 
-### 🔐 2. Ubuntu (GDM) Tarzı Hesap Seçici ve 3 Adımlı Hesap Oluşturma Sihirbazı
+### 🔐 2. Hesap Seçici ve 3 Adımlı Hesap Oluşturma Sihirbazı
 * **`WelcomeAuthFrame`:** Kayıtlı hesaplar eşit boyutlu kartlar halinde listelenir; karta tıklandığında animasyonla parola alanı açılır.
 * **`+ Yeni Hesap Oluştur`** kartı 3 adımlı hesap oluşturma sihirbazını başlatır.
 * **Denetlenebilir sözleşme onayı:** Sözleşmeler `ContractViewerDialog` ile tam metin okunur; onaylar `agreement_acceptances` tablosunda saklanır.
