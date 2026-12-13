@@ -145,12 +145,6 @@ Regresyon testleri fiyat koruma, eski/yeni yedekler, özel karakterler, çalış
 
 ---
 
-## 📊 Denetim Raporu
-
-v2.8 sürümünün mühendislik, kullanıcı deneyimi ve ürün gerçekçiliği açısından ayrıntılı değerlendirmesi için: [subloom_v2_8_denetim_ve_puanlama_raporu.md](subloom_v2_8_denetim_ve_puanlama_raporu.md) (ağırlıklı ortalama **90.2 / 100**).
-
----
-
 ## 📄 Lisans
 
 Bu proje açık kaynaklıdır ve [MIT Lisansı](LICENSE.md) kapsamında geliştirilmiştir.
